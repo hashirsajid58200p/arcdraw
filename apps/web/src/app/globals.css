@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+:root {
+  /* Uniform Pure White surfaces across all views + prominent crisp outlines */
+  --bg-canvas: #ffffff;
+  --bg-app: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-muted: #f4f4f5;
+  --bg-hover: #e4e4e7;
+  --bg-active-tool: rgba(235, 155, 22, 0.14);
+  --bg-editorial-frame: #ffffff;
+
+  --border-subtle: #d4d4d8;
+  --border-strong: #a1a1aa;
+
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --text-accent: #b45309;
+
+  --accent: #eb9b16;
+  --accent-hover: #d48806;
+  --accent-foreground: #09090b;
+  --ring-hover: rgba(9, 9, 11, 0.09);
+  --surface-highlight: rgba(255, 255, 255, 0.9);
+
+  /* Floating canvas island shadows */
+  --shadow-island: 0 1px 3px rgba(0, 0, 0, 0.06), 0 6px 20px rgba(0, 0, 0, 0.08);
+  --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.11), 0 1px 4px rgba(0, 0, 0, 0.06);
+
+  /* Transitions.dev pure CSS motion tokens */
+  --t-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-dur-open: 250ms;
+  --t-dur-close: 150ms;
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: 0.96;
+  --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dropdown-open-dur: 200ms;
+  --dropdown-close-dur: 140ms;
+  --dropdown-pre-scale: 0.97;
+  --dropdown-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --toast-open: 300ms;
+  --toast-close: 200ms;
+  --toast-distance: 12px;
+  --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark,
+[data-theme="dark"] {
+  /* Uniform Pure Black (#000000) across all surfaces + prominent white hairline outlines */
+  --bg-canvas: #000000;
+  --bg-app: #000000;
+  --bg-surface: #000000;
+  --bg-elevated: #000000;
+  --bg-muted: #111114;
+  --bg-hover: #1b1b20;
+  --bg-active-tool: rgba(235, 155, 22, 0.18);
+  --bg-editorial-frame: #000000;
+
+  --border-subtle: rgba(255, 255, 255, 0.19);
+  --border-strong: rgba(255, 255, 255, 0.34);
+
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #7c7c88;
+  --text-accent: #f5a623;
+
+  --accent: #eb9b16;
+  --accent-hover: #f5a623;
+  --accent-foreground: #09090b;
+  --ring-hover: rgba(235, 155, 22, 0.24);
+  --surface-highlight: rgba(255, 255, 255, 0.08);
+
+  --shadow-island: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.85);
+  --shadow-popover: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 48px rgba(0, 0, 0, 0.92);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-app: var(--bg-app);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-muted: var(--bg-muted);
+  --color-hover: var(--bg-hover);
+  --color-active-tool: var(--bg-active-tool);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --font-sans: var(--font-sans-display), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-hand: var(--font-caveat), cursive;
+}
+
+.bg-editorial-frame {
+  background: var(--bg-editorial-frame);
+}
+
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Transitions.dev pure CSS micro-interaction utilities */
+.t-interactive {
+  transition:
+    background-color var(--t-dur-close) var(--t-ease-out),
+    border-color var(--t-dur-close) var(--t-ease-out),
+    box-shadow var(--t-dur-close) var(--t-ease-out),
+    color var(--t-dur-close) var(--t-ease-out),
+    transform var(--t-dur-close) var(--t-ease-out);
+}
+
+.t-interactive:active {
+  transform: scale(0.97);
+}
+
+.t-dropdown {
+  opacity: 0;
+  transform: scale(var(--dropdown-pre-scale));
+  transition:
+    opacity var(--dropdown-close-dur) var(--dropdown-ease),
+    transform var(--dropdown-close-dur) var(--dropdown-ease);
+}
+
+.t-dropdown.is-open {
+  opacity: 1;
+  transform: scale(1);
+  transition-duration: var(--dropdown-open-dur);
+}
+
+.t-toast {
+  opacity: 0;
+  transform: translateY(var(--toast-distance)) scale(0.97);
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease);
+}
+
+.t-toast.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition-duration: var(--toast-open);
+}
+
+/* Custom sleek thin scrollbar matching elevated surfaces */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-interactive,
+  .t-dropdown,
+  .t-toast {
+    transition: none !important;
+    transform: none !important;
+  }
+}
