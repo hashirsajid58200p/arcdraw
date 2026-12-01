@@ -1,0 +1,21 @@
+{
+  "name": "unamed-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.5.1",
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,yellow \"pnpm --filter web dev\" \"pnpm --filter api dev\"",
+    "build": "pnpm --filter @unamed/shared build && pnpm --filter web build && pnpm --filter api typecheck",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "db:generate": "pnpm --filter api db:generate",
+    "db:migrate:local": "pnpm --filter api db:migrate:local",
+    "db:seed:local": "pnpm --filter api db:seed:local",
+    "deploy": "pnpm build && pnpm --filter api deploy"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
+  }
+}

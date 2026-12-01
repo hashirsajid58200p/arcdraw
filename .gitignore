@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+apps/web/next-env.d.ts
+
+# Cloudflare Wrangler
+apps/api/.wrangler/
+apps/api/.dev.vars
+.wrangler/
+
+# Build & TS
+dist/
+*.tsbuildinfo
+
+# Env & Logs
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
