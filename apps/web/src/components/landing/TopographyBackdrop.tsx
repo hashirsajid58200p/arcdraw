@@ -167,7 +167,7 @@ export function TopographyBackdrop({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
       if (!reducedMotion) {
-        time += dt * 0.35;
+        time += dt * 0.08;
       }
 
       if (pointer.active > 0) {
