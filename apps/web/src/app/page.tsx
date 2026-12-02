@@ -8,7 +8,7 @@ import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { LandingMiniCanvas } from "@/components/landing/LandingMiniCanvas";
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
-import { DotGridBackdrop } from "@/components/landing/DotGridBackdrop";
+import { BeamsBackdrop } from "@/components/landing/BeamsBackdrop";
 import { StudioSections } from "@/components/landing/StudioSections";
 import { exportSceneToSvgString } from "@/engine";
 import { BOARD_TEMPLATES } from "@/lib/templatesCatalog";
@@ -48,14 +48,14 @@ export default function LandingPage() {
       <LandingNavbar theme={theme} onToggleTheme={toggleTheme} session={session} />
 
       <div className="mx-auto max-w-[1180px] xl:border-x xl:border-[var(--border-subtle)]/75">
-        {/* Chapter 1: Whisper-clean DotGrid Infinite Canvas Hero + Theme-Native Studio Stage */}
+        {/* Chapter 1: Architectural Beams Hero + Live Studio Stage */}
         <section className="relative overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-          <DotGridBackdrop theme={theme} />
+          <BeamsBackdrop theme={theme} />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[var(--bg-surface)] to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[var(--bg-surface)] to-transparent"
           />
-          <div className="relative z-10 mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pt-20">
+          <div className="relative z-10 mx-auto max-w-6xl px-6 pb-16 pt-11 sm:pt-14">
             <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
               <h1
                 data-testid="landing-hero-h1"
@@ -89,7 +89,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="mt-12">
+            <div className="mt-8 sm:mt-10">
               <LandingMiniCanvas theme={theme} />
             </div>
           </div>
