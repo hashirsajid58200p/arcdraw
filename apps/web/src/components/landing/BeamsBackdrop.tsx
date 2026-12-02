@@ -68,27 +68,27 @@ void main() {
   float specular = pow(ridge, 2.2) * (0.28 + lightSweep * 0.72 + ptrBoost) + bevelEdge * (0.3 + lightSweep * 0.7);
 
   // Soft vertical vignette so beams fade smoothly into header & bottom section seam
-  float edgeFade = smoothstep(0.0, 0.16, v_uv.y) * smoothstep(1.0, 0.78, v_uv.y);
-  float sideFade = smoothstep(0.0, 0.10, v_uv.x) * smoothstep(1.0, 0.90, v_uv.x);
-  // Subtle center text protection vignette
-  float textHalo = smoothstep(0.08, 0.54, length((v_uv - vec2(0.5, 0.24)) * vec2(1.1, 1.4)));
-  float mask = edgeFade * sideFade * (0.42 + 0.58 * textHalo);
+  float edgeFade = smoothstep(0.0, 0.14, v_uv.y) * smoothstep(1.0, 0.80, v_uv.y);
+  float sideFade = smoothstep(0.0, 0.08, v_uv.x) * smoothstep(1.0, 0.92, v_uv.x);
+  // Keep strong beam presence while gently easing right behind center copy
+  float textHalo = smoothstep(0.06, 0.48, length((v_uv - vec2(0.5, 0.24)) * vec2(1.1, 1.4)));
+  float mask = edgeFade * sideFade * (0.55 + 0.45 * textHalo);
 
   if (u_dark > 0.5) {
     vec3 baseCol = vec3(0.0);
-    vec3 beamBody = vec3(0.095, 0.095, 0.105) * ridge * (0.42 + lightSweep * 0.58);
-    vec3 silverSpec = vec3(0.92, 0.94, 0.97) * (specular * 0.36);
-    vec3 amberRim = vec3(0.92, 0.61, 0.09) * (pow(specular, 2.2) * (0.09 + ptrBoost * 0.25));
+    vec3 beamBody = vec3(0.14, 0.145, 0.16) * ridge * (0.45 + lightSweep * 0.55);
+    vec3 silverSpec = vec3(0.94, 0.96, 1.0) * (specular * 0.48);
+    vec3 amberRim = vec3(0.96, 0.64, 0.12) * (pow(specular, 2.0) * (0.12 + ptrBoost * 0.28));
     vec3 col = baseCol + (beamBody + silverSpec + amberRim) * mask;
     gl_FragColor = vec4(col, 1.0);
   } else {
     vec3 baseCol = vec3(1.0);
-    // Crisp neutral architectural slate slats with subtle specular edge on pure #FFFFFF
-    float shadowDepth = (1.0 - ridge) * 0.13 + bevelEdge * 0.08;
-    vec3 coolInkShadow = vec3(0.84, 0.85, 0.88);
+    // Crisp, clearly visible neutral slate architectural slats on pure #FFFFFF
+    float shadowFactor = clamp(((1.0 - ridge) * 0.65 + bevelEdge * 0.28) * (0.65 + lightSweep * 0.35), 0.0, 1.0);
+    vec3 coolInkShadow = vec3(0.80, 0.82, 0.86);
     vec3 warmGold = vec3(0.85, 0.48, 0.04);
-    vec3 col = mix(baseCol, coolInkShadow, shadowDepth * mask * (0.68 + lightSweep * 0.38));
-    col = mix(col, warmGold, pow(bevelEdge, 1.6) * lightSweep * 0.06 * mask);
+    vec3 col = mix(baseCol, coolInkShadow, shadowFactor * mask);
+    col = mix(col, warmGold, pow(bevelEdge, 1.5) * (0.08 + lightSweep * 0.12) * mask);
     gl_FragColor = vec4(col, 1.0);
   }
 }
