@@ -8,7 +8,7 @@ import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { LandingMiniCanvas } from "@/components/landing/LandingMiniCanvas";
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
-import { BeamsBackdrop } from "@/components/landing/BeamsBackdrop";
+import { TopographyBackdrop } from "@/components/landing/TopographyBackdrop";
 import { StudioSections } from "@/components/landing/StudioSections";
 import { exportSceneToSvgString } from "@/engine";
 import { BOARD_TEMPLATES } from "@/lib/templatesCatalog";
@@ -48,9 +48,13 @@ export default function LandingPage() {
       <LandingNavbar theme={theme} onToggleTheme={toggleTheme} session={session} />
 
       <div className="mx-auto max-w-[1180px] xl:border-x xl:border-[var(--border-subtle)]/75">
-        {/* Chapter 1: Architectural Beams Hero + Live Studio Stage */}
+        {/* Chapter 1: Moving Contour Waves Hero + Live Studio Stage */}
         <section className="relative overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-          <BeamsBackdrop theme={theme} />
+          <TopographyBackdrop theme={theme} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_44%_28%_at_50%_21%,var(--bg-surface)_22%,transparent_100%)]"
+          />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[var(--bg-surface)] to-transparent"
