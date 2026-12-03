@@ -2,6 +2,12 @@
   "name": "arcdraw-monorepo",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "homepage": "https://app.arcdraw.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hashirsajid58200p/arcdraw.git"
+  },
   "packageManager": "pnpm@12.5.1",
   "scripts": {
     "dev": "concurrently -n web,api -c cyan,yellow \"pnpm --filter web dev\" \"pnpm --filter api dev\"",
