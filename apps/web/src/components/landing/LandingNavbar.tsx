@@ -59,26 +59,6 @@ export function LandingNavbar({ theme, onToggleTheme }: LandingNavbarProps) {
         </nav>
 
         <div className="flex items-center gap-2.5 justify-self-end">
-          {profile && (
-            <button
-              type="button"
-              onClick={() => openProfileOnboardingModal("profile")}
-              title="Edit local profile & BYOK AI settings"
-              data-testid="navbar-profile-btn"
-              className="t-interactive hidden h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-1.5 pr-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)] sm:inline-flex"
-            >
-              <UserAvatar
-                name={profile.name || profile.username}
-                color={profile.avatarColor}
-                avatarUrl={profile.avatarUrl}
-                size="xs"
-              />
-              <span className="max-w-[110px] truncate font-mono text-[11px] text-[var(--text-secondary)]">
-                @{profile.username}
-              </span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={onToggleTheme}
@@ -97,6 +77,24 @@ export function LandingNavbar({ theme, onToggleTheme }: LandingNavbarProps) {
               <ArrowUpRight className="h-4 w-4" />
             </Button>
           </Link>
+
+          {profile && (
+            <button
+              type="button"
+              onClick={() => openProfileOnboardingModal("profile")}
+              title={`@${profile.username} — Profile & AI settings`}
+              aria-label="Open profile and AI settings"
+              data-testid="navbar-profile-btn"
+              className="t-interactive flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 hover:border-[var(--border-strong)]"
+            >
+              <UserAvatar
+                name={profile.name || profile.username}
+                color={profile.avatarColor}
+                avatarUrl={profile.avatarUrl}
+                size="sm"
+              />
+            </button>
+          )}
         </div>
       </div>
     </header>

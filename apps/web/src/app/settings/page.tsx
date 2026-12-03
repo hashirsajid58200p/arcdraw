@@ -2,36 +2,33 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  AlertCircle,
   Check,
-  CheckCircle2,
-  HardDrive,
-  KeyRound,
   Loader2,
   Moon,
-  Palette,
   Sun,
-  User,
-  XCircle,
 } from "lucide-react";
 import {
-  AVATAR_CATALOG,
   BRAND,
+  DEFAULT_AVATAR_ID,
   normalizeUsername,
   resolveAvatarUrl,
   validateUsername,
 } from "@unamed/shared";
 import { AiProviderConfigPanel } from "@/components/ai/AiProviderConfigPanel";
 import { WorkspaceShell } from "@/components/dashboard/WorkspaceShell";
+import { AvatarSelector } from "@/components/profile/AvatarSelector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { apiClient } from "@/lib/apiClient";
 import {
-  PROFILE_UPDATED_EVENT,
   getLocalProfile,
+  PROFILE_UPDATED_EVENT,
   saveLocalProfile,
   type LocalUserProfile,
 } from "@/lib/localProfile";
+import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/uiStore";
 
 export default function SettingsPage() {
@@ -39,74 +36,97 @@ export default function SettingsPage() {
   const setTheme = useUiStore((s) => s.setTheme);
 
   const [profile, setProfile] = useState<LocalUserProfile | null>(null);
-  const [displayName, setDisplayName] = useState("");
+  const [name, setName] = useState("");
   const [username, setUsername] = useState("");
-  const [avatarId, setAvatarId] = useState<string>(AVATAR_CATALOG[0]!.id);
+  const [avatarId, setAvatarId] = useState<string>(DEFAULT_AVATAR_ID);
   const [avatarColor, setAvatarColor] = useState<string>(BRAND.avatarPalette[0]);
-  const [checkState, setCheckState] = useState<{
-    status: "idle" | "checking" | "available" | "taken" | "invalid";
-    message?: string;
-  }>({ status: "idle" });
+  const [handleState, setHandleState] = useState<
+    | { status: "idle" }
+    | { status: "checking" }
+    | { status: "available"; normalized: string }
+    | { status: "taken"; message: string }
+  >({ status: "idle" });
+
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const sync = () => {
-      const p = getLocalProfile();
-      setProfile(p);
-      setDisplayName(p.name);
-      setUsername(p.isGuest && p.username.startsWith("guest_") ? "" : p.username);
-      setAvatarId(p.avatarId);
-      setAvatarColor(p.avatarColor);
+    const hydrate = () => {
+      const cur = getLocalProfile();
+      setProfile(cur);
+      setName(cur.name);
+      setUsername(cur.isGuest && cur.username.startsWith("guest_") ? "" : cur.username);
+      setAvatarId(cur.avatarId || DEFAULT_AVATAR_ID);
+      setAvatarColor(cur.avatarColor || BRAND.avatarPalette[0]);
     };
-    sync();
-    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
-    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
+    hydrate();
+    window.addEventListener(PROFILE_UPDATED_EVENT, hydrate);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, hydrate);
   }, []);
 
   useEffect(() => {
-    const raw = username.trim();
-    if (!raw) {
-      setCheckState({ status: "idle" });
+    const trimmed = username.trim();
+    if (!trimmed) {
+      setHandleState({ status: "idle" });
       return;
     }
-    const localCheck = validateUsername(raw);
-    if (!localCheck.ok) {
-      setCheckState({ status: "invalid", message: localCheck.reason });
+
+    const validation = validateUsername(trimmed);
+    if (!validation.ok) {
+      setHandleState({ status: "taken", message: validation.reason });
       return;
     }
-    if (profile?.claimToken && localCheck.username === profile.username) {
-      setCheckState({ status: "available", message: `@${localCheck.username} (yours)` });
+
+    if (profile && !profile.isGuest && validation.username === profile.username) {
+      setHandleState({ status: "available", normalized: validation.username });
       return;
     }
-    setCheckState({ status: "checking", message: "Checking..." });
-    const timer = setTimeout(() => {
-      void apiClient
-        .checkUsername(localCheck.username, profile?.claimToken ? profile.id : undefined)
-        .then((res) => {
-          setCheckState(
-            res.available
-              ? { status: "available", message: `@${res.normalized} is available` }
-              : { status: "taken", message: res.reason || `@${res.normalized} is taken` },
-          );
-        })
-        .catch(() => setCheckState({ status: "idle" }));
-    }, 320);
+
+    setHandleState({ status: "checking" });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.checkUsername(validation.username, profile?.id);
+        if (res.available) {
+          setHandleState({ status: "available", normalized: res.normalized });
+        } else {
+          setHandleState({
+            status: "taken",
+            message: res.reason || "That username is already taken.",
+          });
+        }
+      } catch {
+        setHandleState({ status: "idle" });
+      }
+    }, 300);
+
     return () => clearTimeout(timer);
-  }, [username, profile?.claimToken, profile?.id, profile?.username]);
+  }, [username, profile]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
     setProfileNotice(null);
 
-    const cleanName = displayName.trim();
+    const cleanName = name.trim();
     if (!cleanName) {
-      setProfileError("Display name is required to claim a username.");
+      setProfileError("Display name is required.");
       return;
     }
+
+    if (!username.trim()) {
+      const updated = saveLocalProfile({
+        name: cleanName,
+        avatarId,
+        avatarColor,
+        onboardingCompleted: true,
+      });
+      setProfile(updated);
+      setProfileNotice("Saved");
+      return;
+    }
+
     const valid = validateUsername(username);
     if (!valid.ok) {
       setProfileError(valid.reason);
@@ -122,7 +142,7 @@ export default function SettingsPage() {
           avatarId,
           avatarColor,
         });
-        saveLocalProfile({
+        const next = saveLocalProfile({
           id: res.profile.id,
           name: res.profile.displayName,
           username: res.profile.username,
@@ -131,6 +151,7 @@ export default function SettingsPage() {
           isGuest: false,
           onboardingCompleted: true,
         });
+        setProfile(next);
       } else {
         const res = await apiClient.claimLocalProfile({
           id: profile?.id,
@@ -139,7 +160,7 @@ export default function SettingsPage() {
           avatarId,
           avatarColor,
         });
-        saveLocalProfile({
+        const next = saveLocalProfile({
           id: res.profile.id,
           name: res.profile.displayName,
           username: res.profile.username,
@@ -149,8 +170,9 @@ export default function SettingsPage() {
           onboardingCompleted: true,
           claimToken: res.claimToken,
         });
+        setProfile(next);
       }
-      setProfileNotice("Saved profile & claimed unique handle.");
+      setProfileNotice("Saved");
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : "Could not save profile.");
     } finally {
@@ -174,260 +196,190 @@ export default function SettingsPage() {
 
       <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 p-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Local Studio Profile & Unique DB Username */}
-          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-            <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-4">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-                <User className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold">Studio Profile &amp; @username</h2>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Shown on your cursor, avatar badge, and live room chat
+          {/* Profile Card */}
+          <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center gap-3.5 border-b border-[var(--border-subtle)] pb-4">
+              <UserAvatar
+                name={name || profile?.username || "Guest"}
+                color={avatarColor}
+                avatarUrl={resolveAvatarUrl(avatarId)}
+                size="lg"
+              />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold">Profile</h2>
+                <p className="truncate font-mono text-xs text-[var(--text-muted)]">
+                  @{normalizeUsername(username) || profile?.username || "guest"}
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
-              <div className="flex items-center gap-3">
-                <UserAvatar
-                  name={displayName || profile?.username || "Guest"}
-                  color={avatarColor}
-                  avatarUrl={resolveAvatarUrl(avatarId)}
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                    {displayName.trim() || "Guest"}
-                  </p>
-                  <p className="truncate font-mono text-xs text-[var(--text-muted)]">
-                    @{normalizeUsername(username) || profile?.username || "guest"}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                  3D Avatar
-                </p>
-                <div className="grid grid-cols-5 gap-2">
-                  {AVATAR_CATALOG.map((preset) => {
-                    const active = avatarId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setAvatarId(preset.id)}
-                        title={preset.label}
-                        className={`relative aspect-square overflow-hidden rounded-xl border p-0.5 transition hover:scale-105 ${
-                          active
-                            ? "border-[var(--accent)] bg-[var(--bg-active-tool)] ring-2 ring-[var(--accent)]/40"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-app)]"
-                        }`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={preset.url}
-                          alt={preset.label}
-                          className="h-full w-full rounded-lg object-cover object-top"
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <AvatarSelector
+                selectedAvatarId={avatarId}
+                onSelect={setAvatarId}
+                size="sm"
+              />
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="settings-display-name"
-                    className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-                  >
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">
                     Display name
                   </label>
                   <Input
-                    id="settings-display-name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Alex Mercer"
                     maxLength={40}
+                    className="h-9 text-sm"
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="settings-username"
-                    className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    Unique username
-                  </label>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[var(--text-secondary)]">
+                      Username
+                    </label>
+                    {handleState.status === "checking" && (
+                      <Loader2 className="h-3 w-3 animate-spin text-[var(--text-muted)]" />
+                    )}
+                    {handleState.status === "available" && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                        <Check className="h-3 w-3" />
+                        Available
+                      </span>
+                    )}
+                  </div>
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-[var(--text-muted)]">
                       @
                     </span>
                     <Input
-                      id="settings-username"
                       value={username}
                       onChange={(e) => setUsername(normalizeUsername(e.target.value))}
-                      placeholder="unique_handle"
+                      placeholder="alex_dev"
                       maxLength={20}
-                      className="pl-7 pr-8 font-mono text-xs"
+                      className="h-9 pl-7 font-mono text-sm"
                     />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                      {checkState.status === "checking" && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-muted)]" />
-                      )}
-                      {checkState.status === "available" && (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                      )}
-                      {(checkState.status === "taken" || checkState.status === "invalid") && (
-                        <XCircle className="h-3.5 w-3.5 text-red-500" />
-                      )}
-                    </span>
                   </div>
-                  {checkState.message && (
-                    <p
-                      className={`mt-1 text-[11px] ${
-                        checkState.status === "available"
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : checkState.status === "checking"
-                            ? "text-[var(--text-muted)]"
-                            : "text-red-500"
-                      }`}
-                    >
-                      {checkState.message}
-                    </p>
-                  )}
                 </div>
               </div>
 
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                  Cursor Color
+              {handleState.status === "taken" && (
+                <p className="flex items-center gap-1.5 text-xs text-red-500 dark:text-red-400">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  {handleState.message}
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  {BRAND.avatarPalette.map((hex) => {
-                    const selected = avatarColor.toUpperCase() === hex.toUpperCase();
-                    return (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => setAvatarColor(hex)}
-                        aria-label={`Select badge color ${hex}`}
-                        style={{ backgroundColor: hex }}
-                        className={`flex h-7 w-7 items-center justify-center rounded-full transition hover:scale-105 ${
-                          selected
-                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg-surface)]"
-                            : ""
-                        }`}
-                      >
-                        {selected && <Check className="h-3.5 w-3.5 text-white" />}
-                      </button>
-                    );
-                  })}
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs font-medium text-[var(--text-secondary)]">
+                  Cursor color
+                </label>
+                <div className="flex items-center gap-2">
+                  {BRAND.avatarPalette.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() => setAvatarColor(color)}
+                      aria-label={`Select color ${color}`}
+                      style={{ backgroundColor: color }}
+                      className={cn(
+                        "t-interactive h-5 w-5 rounded-full",
+                        avatarColor === color
+                          ? "ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]"
+                          : "opacity-80 hover:opacity-100",
+                      )}
+                    />
+                  ))}
                 </div>
               </div>
 
               {profileError && (
-                <p className="text-xs font-medium text-red-500">{profileError}</p>
+                <p className="text-xs text-red-500 dark:text-red-400" role="alert">
+                  {profileError}
+                </p>
               )}
 
-              <div className="flex items-center gap-3 pt-1">
-                <Button type="submit" size="sm" disabled={savingProfile || checkState.status === "taken"}>
-                  {savingProfile ? "Saving..." : "Save Profile"}
-                </Button>
-                {profileNotice && (
-                  <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <div className="flex items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-3">
+                {profileNotice && !profileError && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <Check className="h-3.5 w-3.5" />
                     {profileNotice}
                   </span>
                 )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingProfile || handleState.status === "taken"}
+                  className="h-8 bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+                >
+                  {savingProfile ? "Saving..." : "Save"}
+                </Button>
               </div>
             </form>
           </section>
 
-          {/* Appearance & Local Storage */}
+          {/* Appearance + Device Storage */}
           <div className="space-y-6">
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-4">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-                  <Palette className="h-4 w-4" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-semibold">Appearance</h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Choose Light or Dark mode
-                  </p>
-                </div>
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="space-y-1 border-b border-[var(--border-subtle)] pb-3.5">
+                <h2 className="text-sm font-semibold">Appearance</h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Switch interface theme across all boards.
+                </p>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  data-testid="settings-theme-light"
                   onClick={() => setTheme("light")}
-                  className={`t-interactive flex flex-col gap-2 rounded-xl border p-3 text-left ${
+                  data-testid="settings-theme-light"
+                  className={cn(
+                    "t-interactive flex items-center gap-2.5 rounded-lg border p-3 text-left text-xs font-medium",
                     theme === "light"
-                      ? "border-[var(--accent)] bg-[var(--bg-active-tool)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-[var(--border-strong)]"
-                  }`}
+                      ? "border-[var(--text-primary)] bg-[var(--bg-muted)] text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]",
+                  )}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                      <Sun className="h-3.5 w-3.5 text-[var(--text-accent)]" />
-                      Light
-                    </span>
-                    {theme === "light" && <Check className="h-3.5 w-3.5 text-[var(--text-accent)]" />}
-                  </div>
-                  <div className="h-12 rounded-lg border border-zinc-300 bg-[#FFFFFF] p-2">
-                    <div className="h-2 w-10 rounded bg-zinc-200" />
-                    <div className="mt-1.5 h-2 w-16 rounded bg-amber-400/70" />
-                  </div>
+                  <Sun className="h-4 w-4" />
+                  Light
                 </button>
-
                 <button
                   type="button"
-                  data-testid="settings-theme-dark"
                   onClick={() => setTheme("dark")}
-                  className={`t-interactive flex flex-col gap-2 rounded-xl border p-3 text-left ${
+                  data-testid="settings-theme-dark"
+                  className={cn(
+                    "t-interactive flex items-center gap-2.5 rounded-lg border p-3 text-left text-xs font-medium",
                     theme === "dark"
-                      ? "border-[var(--accent)] bg-[var(--bg-active-tool)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-[var(--border-strong)]"
-                  }`}
+                      ? "border-[var(--text-primary)] bg-[var(--bg-muted)] text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]",
+                  )}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                      <Moon className="h-3.5 w-3.5 text-[var(--text-accent)]" />
-                      Dark
-                    </span>
-                    {theme === "dark" && <Check className="h-3.5 w-3.5 text-[var(--text-accent)]" />}
-                  </div>
-                  <div className="h-12 rounded-lg border border-white/25 bg-[#000000] p-2">
-                    <div className="h-2 w-10 rounded bg-zinc-800" />
-                    <div className="mt-1.5 h-2 w-16 rounded bg-amber-500/80" />
-                  </div>
+                  <Moon className="h-4 w-4" />
+                  Dark
                 </button>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-              <div className="flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-4">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-                  <HardDrive className="h-4 w-4" />
-                </span>
-                <div>
-                  <h2 className="text-sm font-semibold">Device Storage</h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Boards and pasted images are stored locally in your browser
-                  </p>
-                </div>
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="space-y-1 border-b border-[var(--border-subtle)] pb-3.5">
+                <h2 className="text-sm font-semibold">Device Storage</h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Boards and pasted images are stored locally in your browser.
+                </p>
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <Button size="sm" variant="outline" onClick={handleClearLocalCache}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleClearLocalCache}
+                  className="h-8 text-xs"
+                >
                   Clear Local Boards &amp; Media
                 </Button>
                 {cacheNotice && (
-                  <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="text-xs text-emerald-600 dark:text-emerald-400">
                     {cacheNotice}
                   </span>
                 )}
@@ -436,20 +388,8 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Secure BYOK LLM Provider & Model Vault */}
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-          <div className="mb-4 flex items-center gap-2.5 border-b border-[var(--border-subtle)] pb-4">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-              <KeyRound className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold">Your LLM Provider &amp; Model (BYOK)</h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Connect your own API key to discover models and run autonomous canvas AI tools inside your browser
-              </p>
-            </div>
-          </div>
-
+        {/* BYOK LLM Vault & Discovery Section */}
+        <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
           <AiProviderConfigPanel />
         </section>
       </main>

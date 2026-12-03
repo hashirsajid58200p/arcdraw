@@ -3,42 +3,43 @@
 import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
+  AlertCircle,
   ArrowRight,
   Check,
-  CheckCircle2,
   KeyRound,
   Loader2,
-  Sparkles,
   User,
   X,
-  XCircle,
 } from "lucide-react";
 import {
-  AVATAR_CATALOG,
   BRAND,
+  DEFAULT_AVATAR_ID,
   normalizeUsername,
   resolveAvatarUrl,
   validateUsername,
 } from "@unamed/shared";
 import { AiProviderConfigPanel } from "@/components/ai/AiProviderConfigPanel";
+import { AvatarSelector } from "@/components/profile/AvatarSelector";
 import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { apiClient } from "@/lib/apiClient";
 import {
-  PROFILE_UPDATED_EVENT,
   assignGuestProfile,
   getLocalProfile,
   saveLocalProfile,
   type LocalUserProfile,
 } from "@/lib/localProfile";
+import { cn } from "@/lib/utils";
 
 export const OPEN_PROFILE_MODAL_EVENT = "arcdraw:open-profile-modal";
 
 export function openProfileOnboardingModal(initialTab: "profile" | "ai" = "profile") {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(OPEN_PROFILE_MODAL_EVENT, { detail: { tab: initialTab } }));
+    window.dispatchEvent(
+      new CustomEvent(OPEN_PROFILE_MODAL_EVENT, { detail: { tab: initialTab } }),
+    );
   }
 }
 
@@ -50,22 +51,24 @@ export function ProfileOnboardingModal() {
   const [step, setStep] = useState<"profile" | "ai">("profile");
 
   const [profile, setProfile] = useState<LocalUserProfile | null>(null);
-  const [avatarId, setAvatarId] = useState<string>(AVATAR_CATALOG[0]!.id);
+  const [avatarId, setAvatarId] = useState<string>(DEFAULT_AVATAR_ID);
   const [avatarColor, setAvatarColor] = useState<string>(BRAND.avatarPalette[0]);
-  const [displayName, setDisplayName] = useState("");
-  const [username, setUsername] = useState("");
-  const [checkState, setCheckState] = useState<{
-    status: "idle" | "checking" | "available" | "taken" | "invalid";
-    message?: string;
-  }>({ status: "idle" });
+  const [displayName, setDisplayName] = useState<string>("");
+  const [username, setUsername] = useState<string>("");
+  const [handleState, setHandleState] = useState<
+    | { status: "idle" }
+    | { status: "checking" }
+    | { status: "available"; normalized: string }
+    | { status: "taken"; message: string }
+  >({ status: "idle" });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const syncFromStorage = () => {
     const cur = getLocalProfile();
     setProfile(cur);
-    setAvatarId(cur.avatarId);
-    setAvatarColor(cur.avatarColor);
+    setAvatarId(cur.avatarId || DEFAULT_AVATAR_ID);
+    setAvatarColor(cur.avatarColor || BRAND.avatarPalette[0]);
     setDisplayName(cur.name);
     setUsername(cur.isGuest && cur.username.startsWith("guest_") ? "" : cur.username);
     return cur;
@@ -88,76 +91,74 @@ export function ProfileOnboardingModal() {
       setStep(detail?.tab === "ai" ? "ai" : "profile");
       setOpen(true);
     };
-    const handleProfileSync = () => syncFromStorage();
     window.addEventListener(OPEN_PROFILE_MODAL_EVENT, handleOpen);
-    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileSync);
-    return () => {
-      window.removeEventListener(OPEN_PROFILE_MODAL_EVENT, handleOpen);
-      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileSync);
-    };
+    return () => window.removeEventListener(OPEN_PROFILE_MODAL_EVENT, handleOpen);
   }, []);
 
-  // Debounced live username availability check
   useEffect(() => {
-    if (!open) return;
-    const raw = username.trim();
-    if (!raw) {
-      setCheckState({ status: "idle" });
-      return;
-    }
-    const localCheck = validateUsername(raw);
-    if (!localCheck.ok) {
-      setCheckState({ status: "invalid", message: localCheck.reason });
-      return;
-    }
-    if (profile?.claimToken && localCheck.username === profile.username) {
-      setCheckState({ status: "available", message: `@${localCheck.username} (yours)` });
+    if (!open || step !== "profile") return;
+    const trimmed = username.trim();
+    if (!trimmed) {
+      setHandleState({ status: "idle" });
       return;
     }
 
-    setCheckState({ status: "checking", message: "Checking availability..." });
-    const timer = setTimeout(() => {
-      void apiClient
-        .checkUsername(localCheck.username, profile?.claimToken ? profile.id : undefined)
-        .then((res) => {
-          if (res.available) {
-            setCheckState({ status: "available", message: `@${res.normalized} is available` });
-          } else {
-            setCheckState({
-              status: "taken",
-              message: res.reason || `@${res.normalized} is already taken`,
-            });
-          }
-        })
-        .catch(() => {
-          setCheckState({ status: "idle" });
-        });
-    }, 320);
+    const validation = validateUsername(trimmed);
+    if (!validation.ok) {
+      setHandleState({ status: "taken", message: validation.reason });
+      return;
+    }
+
+    if (profile && !profile.isGuest && validation.username === profile.username) {
+      setHandleState({ status: "available", normalized: validation.username });
+      return;
+    }
+
+    setHandleState({ status: "checking" });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.checkUsername(validation.username, profile?.id);
+        if (res.available) {
+          setHandleState({ status: "available", normalized: res.normalized });
+        } else {
+          setHandleState({
+            status: "taken",
+            message: res.reason || "That username is already taken.",
+          });
+        }
+      } catch {
+        setHandleState({ status: "idle" });
+      }
+    }, 300);
+
     return () => clearTimeout(timer);
-  }, [username, open, profile?.claimToken, profile?.id, profile?.username]);
+  }, [username, open, step, profile]);
 
   if (!open) return null;
 
-  const handleGuestSkip = () => {
-    assignGuestProfile();
+  const selectedAvatarUrl =
+    resolveAvatarUrl(avatarId) ?? `/avatars/${DEFAULT_AVATAR_ID}.webp`;
+  const previewHandle = normalizeUsername(username) || profile?.username || "username";
+
+  const handleContinueAsGuest = () => {
+    const guest = assignGuestProfile();
+    setProfile(guest);
     setOpen(false);
   };
 
-  const handleClaimAndContinue = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+
     const cleanName = displayName.trim();
     if (!cleanName) {
-      setSubmitError("Enter a display name, or click Continue as Guest.");
+      setSubmitError("Display name is required.");
       return;
     }
+
     const valid = validateUsername(username);
     if (!valid.ok) {
       setSubmitError(valid.reason);
-      return;
-    }
-    if (checkState.status === "taken") {
-      setSubmitError(checkState.message || "That username is already taken.");
       return;
     }
 
@@ -206,255 +207,208 @@ export function ProfileOnboardingModal() {
     }
   };
 
-  const selectedAvatarUrl = resolveAvatarUrl(avatarId);
-
   return (
     <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Profile and AI setup"
       data-testid="profile-onboarding-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
     >
-      <div className="relative w-full max-w-xl overflow-hidden rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)]">
-        {/* Top bar */}
+      <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)]">
+        {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <BrandLogo size={24} wordmarkClassName="text-sm font-bold" />
-            <span className="rounded-full bg-[var(--bg-active-tool)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-accent)]">
-              {step === "profile" ? "Step 1 · Identity" : "Step 2 · Optional AI"}
-            </span>
+            <BrandLogo size={22} wordmarkClassName="text-sm font-semibold tracking-tight" />
           </div>
           <button
             type="button"
-            onClick={handleGuestSkip}
-            aria-label="Continue as guest"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+            onClick={handleContinueAsGuest}
+            aria-label="Close and continue as guest"
+            className="t-interactive flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Step switch pills */}
-        <div className="flex border-b border-[var(--border-subtle)] bg-[var(--bg-app)] px-5 pt-2 text-xs">
+        {/* Underline tab switcher */}
+        <div className="flex border-b border-[var(--border-subtle)] px-5">
           <button
             type="button"
             onClick={() => setStep("profile")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 font-medium transition ${
+            className={cn(
+              "flex items-center gap-2 border-b-2 py-2.5 pr-4 text-xs font-medium transition-colors",
               step === "profile"
                 ? "border-[var(--accent)] text-[var(--text-primary)]"
-                : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
+                : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+            )}
           >
             <User className="h-3.5 w-3.5" />
-            Profile &amp; @username
+            Profile
           </button>
           <button
             type="button"
             onClick={() => setStep("ai")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 pb-2 font-medium transition ${
+            className={cn(
+              "flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-medium transition-colors",
               step === "ai"
                 ? "border-[var(--accent)] text-[var(--text-primary)]"
-                : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
+                : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+            )}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            Your LLM Key (Optional)
+            AI Provider
           </button>
         </div>
 
-        <div className="scrollbar-thin max-h-[82vh] overflow-y-auto p-4 sm:p-5">
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
           {step === "profile" ? (
-            <form onSubmit={handleClaimAndContinue} className="space-y-3.5">
-              <div className="flex items-center gap-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5">
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              {/* Identity header */}
+              <div className="flex items-center gap-3.5 pb-1">
                 <UserAvatar
-                  name={displayName || username || "Guest"}
+                  name={displayName || previewHandle}
                   color={avatarColor}
                   avatarUrl={selectedAvatarUrl}
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">
-                    {displayName.trim() || "Pick your studio identity"}
+                  <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                    {displayName.trim() || "New Profile"}
                   </p>
                   <p className="truncate font-mono text-xs text-[var(--text-muted)]">
-                    @{normalizeUsername(username) || "unique_handle"} · shown in chat &amp; live cursors
+                    @{previewHandle}
                   </p>
                 </div>
               </div>
 
-              {/* 10 Yellow-Accented 3D Avatars */}
-              <div>
-                <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-                  Choose 3D avatar
-                </p>
-                <div className="grid grid-cols-5 gap-2">
-                  {AVATAR_CATALOG.map((preset) => {
-                    const active = avatarId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        data-testid={`avatar-pick-${preset.id}`}
-                        onClick={() => setAvatarId(preset.id)}
-                        title={preset.label}
-                        className={`group relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border p-1 transition hover:-translate-y-0.5 ${
-                          active
-                            ? "border-[var(--accent)] bg-[var(--bg-active-tool)] ring-2 ring-[var(--accent)]/40"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-app)] hover:border-[var(--border-strong)]"
-                        }`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={preset.url}
-                          alt={preset.label}
-                          className="h-full w-full rounded-xl object-cover object-top"
-                        />
-                        {active && (
-                          <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs">
-                            <Check className="h-2.5 w-2.5" />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Gender-filtered circular avatar grid */}
+              <AvatarSelector
+                selectedAvatarId={avatarId}
+                onSelect={setAvatarId}
+                size="md"
+              />
 
+              {/* Display name + @username */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="onboarding-display-name"
-                    className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-                  >
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">
                     Display name
                   </label>
                   <Input
-                    id="onboarding-display-name"
-                    data-testid="onboarding-display-name"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g. Hashir Sajid"
+                    placeholder="Alex Mercer"
                     maxLength={40}
+                    data-testid="onboarding-display-name"
+                    className="h-9 text-sm"
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="onboarding-username"
-                    className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    Unique username
-                  </label>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[var(--text-secondary)]">
+                      Username
+                    </label>
+                    {handleState.status === "checking" && (
+                      <Loader2 className="h-3 w-3 animate-spin text-[var(--text-muted)]" />
+                    )}
+                    {handleState.status === "available" && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                        <Check className="h-3 w-3" />
+                        Available
+                      </span>
+                    )}
+                  </div>
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-[var(--text-muted)]">
                       @
                     </span>
                     <Input
-                      id="onboarding-username"
-                      data-testid="onboarding-username"
                       value={username}
                       onChange={(e) => setUsername(normalizeUsername(e.target.value))}
-                      placeholder="hashir_dev"
+                      placeholder="alex_dev"
                       maxLength={20}
-                      className="pl-7 pr-8 font-mono text-xs"
+                      data-testid="onboarding-username"
+                      className="h-9 pl-7 font-mono text-sm"
                     />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
-                      {checkState.status === "checking" && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-muted)]" />
-                      )}
-                      {checkState.status === "available" && (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                      )}
-                      {(checkState.status === "taken" || checkState.status === "invalid") && (
-                        <XCircle className="h-3.5 w-3.5 text-red-500" />
-                      )}
-                    </span>
                   </div>
-                  {checkState.message && (
-                    <p
-                      className={`mt-1 text-[11px] ${
-                        checkState.status === "available"
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : checkState.status === "checking"
-                            ? "text-[var(--text-muted)]"
-                            : "text-red-500"
-                      }`}
-                    >
-                      {checkState.message}
-                    </p>
-                  )}
                 </div>
               </div>
 
-              {/* Badge Ring / Cursor Color */}
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                  Cursor &amp; badge color
+              {handleState.status === "taken" && (
+                <p className="flex items-center gap-1.5 text-xs text-red-500 dark:text-red-400">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  {handleState.message}
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  {BRAND.avatarPalette.map((hex) => {
-                    const selected = avatarColor.toUpperCase() === hex.toUpperCase();
+              )}
+
+              {/* Accent / cursor swatch */}
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs font-medium text-[var(--text-secondary)]">
+                  Cursor color
+                </label>
+                <div className="flex items-center gap-2">
+                  {BRAND.avatarPalette.map((color) => {
+                    const active = avatarColor === color;
                     return (
                       <button
-                        key={hex}
+                        key={color}
                         type="button"
-                        onClick={() => setAvatarColor(hex)}
-                        style={{ backgroundColor: hex }}
-                        className={`flex h-6 w-6 items-center justify-center rounded-full transition hover:scale-110 ${
-                          selected
-                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg-surface)]"
-                            : ""
-                        }`}
-                      >
-                        {selected && <Check className="h-3 w-3 text-white" />}
-                      </button>
+                        onClick={() => setAvatarColor(color)}
+                        aria-label={`Select color ${color}`}
+                        style={{ backgroundColor: color }}
+                        className={cn(
+                          "t-interactive flex h-5 w-5 items-center justify-center rounded-full",
+                          active
+                            ? "ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]"
+                            : "opacity-80 hover:opacity-100",
+                        )}
+                      />
                     );
                   })}
                 </div>
               </div>
 
               {submitError && (
-                <p className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                <p className="text-xs text-red-500 dark:text-red-400" role="alert">
                   {submitError}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-                <Button
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3.5">
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
+                  onClick={handleContinueAsGuest}
                   data-testid="onboarding-guest-btn"
-                  onClick={handleGuestSkip}
-                  className="text-xs text-[var(--text-secondary)]"
+                  className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  Continue as Guest
-                </Button>
+                  Continue as guest
+                </button>
                 <Button
                   type="submit"
                   size="sm"
+                  disabled={submitting || handleState.status === "taken"}
                   data-testid="onboarding-save-profile-btn"
-                  disabled={submitting || checkState.status === "taken"}
-                  className="gap-1.5 bg-[var(--accent)] font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+                  className="h-8 gap-1.5 bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
                 >
-                  {submitting ? "Saving..." : "Save & Next"}
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Saving
+                    </>
+                  ) : (
+                    <>
+                      Save &amp; continue
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </>
+                  )}
                 </Button>
               </div>
             </form>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-                  <Sparkles className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold">Optional: Connect your own LLM key</p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                    Arcdraw does not share or burn any developer tokens. Add your own Gemini, OpenAI,
-                    Groq, Anthropic, or Ollama key to let AI draw diagrams directly on your board.
-                  </p>
-                </div>
-              </div>
-
               <AiProviderConfigPanel
                 compact
                 onSaved={({ hasKey }) => {
@@ -465,17 +419,16 @@ export function ProfileOnboardingModal() {
               />
 
               <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-                <Button
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
                   onClick={() => {
                     saveLocalProfile({ onboardingCompleted: true });
                     setOpen(false);
                   }}
+                  className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   Skip for now
-                </Button>
+                </button>
                 <Button
                   type="button"
                   size="sm"
@@ -483,9 +436,9 @@ export function ProfileOnboardingModal() {
                     saveLocalProfile({ onboardingCompleted: true });
                     setOpen(false);
                   }}
-                  className="bg-[var(--accent)] font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+                  className="h-8 bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
                 >
-                  Start Drawing
+                  Done
                 </Button>
               </div>
             </div>

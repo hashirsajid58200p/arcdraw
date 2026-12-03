@@ -1,21 +1,27 @@
+export type AvatarGender = "male" | "female";
+
 export interface AvatarPreset {
   id: string;
   label: string;
+  gender: AvatarGender;
   url: string;
 }
 
 export const AVATAR_CATALOG: readonly AvatarPreset[] = [
-  { id: "avatar-01", label: "Hoodie Sketcher", url: "/avatars/avatar-01.webp" },
-  { id: "avatar-02", label: "Studio Creator", url: "/avatars/avatar-02.webp" },
-  { id: "avatar-03", label: "Cardigan Designer", url: "/avatars/avatar-03.webp" },
-  { id: "avatar-04", label: "Architect", url: "/avatars/avatar-04.webp" },
-  { id: "avatar-05", label: "Lead Illustrator", url: "/avatars/avatar-05.webp" },
-  { id: "avatar-06", label: "Product Builder", url: "/avatars/avatar-06.webp" },
-  { id: "avatar-07", label: "Systems Thinker", url: "/avatars/avatar-07.webp" },
-  { id: "avatar-08", label: "Flow Strategist", url: "/avatars/avatar-08.webp" },
-  { id: "avatar-09", label: "UI Drafter", url: "/avatars/avatar-09.webp" },
-  { id: "avatar-10", label: "Code Architect", url: "/avatars/avatar-10.webp" },
+  { id: "avatar-01", label: "Hoodie Sketcher", gender: "male", url: "/avatars/avatar-01.webp" },
+  { id: "avatar-02", label: "Studio Creator", gender: "female", url: "/avatars/avatar-02.webp" },
+  { id: "avatar-03", label: "Cardigan Designer", gender: "female", url: "/avatars/avatar-03.webp" },
+  { id: "avatar-04", label: "Architect", gender: "female", url: "/avatars/avatar-04.webp" },
+  { id: "avatar-05", label: "Lead Illustrator", gender: "female", url: "/avatars/avatar-05.webp" },
+  { id: "avatar-06", label: "Product Builder", gender: "male", url: "/avatars/avatar-06.webp" },
+  { id: "avatar-07", label: "Systems Thinker", gender: "male", url: "/avatars/avatar-07.webp" },
+  { id: "avatar-08", label: "Flow Strategist", gender: "female", url: "/avatars/avatar-08.webp" },
+  { id: "avatar-09", label: "UI Drafter", gender: "male", url: "/avatars/avatar-09.webp" },
+  { id: "avatar-10", label: "Code Architect", gender: "male", url: "/avatars/avatar-10.webp" },
 ] as const;
+
+export const MALE_AVATARS = AVATAR_CATALOG.filter((a) => a.gender === "male");
+export const FEMALE_AVATARS = AVATAR_CATALOG.filter((a) => a.gender === "female");
 
 export const DEFAULT_AVATAR_ID = AVATAR_CATALOG[0]!.id;
 

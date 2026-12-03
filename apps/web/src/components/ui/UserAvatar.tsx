@@ -42,7 +42,7 @@ export function UserAvatar({
         <img
           src={avatarUrl}
           alt={name || "Avatar"}
-          className="h-full w-full object-cover object-top"
+          className="h-full w-full translate-y-[8%] scale-[1.1] object-cover object-bottom"
         />
       </span>
     );

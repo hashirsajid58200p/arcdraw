@@ -447,10 +447,10 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Grounded Studio Footer */}
+        {/* Footer */}
         <footer className="bg-[var(--bg-surface)]">
           <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-6 py-14 text-xs text-[var(--text-secondary)] sm:grid-cols-12">
-            <div className="space-y-4 sm:col-span-5">
+            <div className="space-y-4 sm:col-span-6">
               <Link href="/" className="inline-flex items-center">
                 <BrandLogo size={28} wordmarkClassName="text-base font-bold tracking-tight" />
               </Link>
@@ -467,7 +467,7 @@ export default function LandingPage() {
               </Link>
             </div>
 
-            <div className="space-y-2.5 sm:col-span-2">
+            <div className="space-y-2.5 sm:col-span-3">
               <p className="font-semibold text-[var(--text-primary)]">Product</p>
               <div className="flex flex-col gap-2">
                 <Link href="/board?id=sandbox" className="hover:text-[var(--text-primary)]">
@@ -485,7 +485,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="space-y-2.5 sm:col-span-2">
+            <div className="space-y-2.5 sm:col-span-3">
               <p className="font-semibold text-[var(--text-primary)]">Workspace</p>
               <div className="flex flex-col gap-2">
                 <a href="#instant" className="hover:text-[var(--text-primary)]">
@@ -502,37 +502,11 @@ export default function LandingPage() {
                 </a>
               </div>
             </div>
-
-            <div className="space-y-2.5 sm:col-span-3">
-              <p className="font-semibold text-[var(--text-primary)]">Export Formats</p>
-              <div className="flex flex-wrap gap-1.5">
-                {["PNG", "WebP", "SVG", "JSON", "HTML"].map((fmt) => (
-                  <span
-                    key={fmt}
-                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1 font-mono text-[10px] font-medium text-[var(--text-secondary)]"
-                  >
-                    {fmt}
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
 
           <div className="border-t border-[var(--border-subtle)] px-6 py-4 text-[11px] text-[var(--text-muted)]">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+            <div className="mx-auto flex max-w-6xl items-center justify-between">
               <span>© {new Date().getFullYear()} {BRAND.name}</span>
-              <div className="flex items-center gap-4">
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="hover:text-[var(--text-primary)]"
-                >
-                  {theme === "light" ? "Dark theme" : "Light theme"}
-                </button>
-                <a href="#" className="hover:text-[var(--text-primary)]">
-                  Back to top ↑
-                </a>
-              </div>
             </div>
           </div>
         </footer>
