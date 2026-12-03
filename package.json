@@ -1,5 +1,5 @@
 {
-  "name": "unamed-monorepo",
+  "name": "arcdraw-monorepo",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@12.5.1",

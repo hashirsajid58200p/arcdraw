@@ -1,9 +1,9 @@
-# Cloudflare Free-Tier Production Deployment Guide
+# Cloudflare Free-Tier Production Deployment Guide — Arcdraw
 
-Unamed is architected to run 100% on the **Cloudflare Free Tier** with zero credit-card-required add-ons:
-- **Next.js Static Export (`apps/web/out`)** served via Workers Static Assets (`ASSETS` binding) — completely bypasses SSR Worker bundle size limits.
-- **Hono API + `BoardRoomDO` Durable Object** (SQLite + WebSocket Hibernation API).
-- **Cloudflare D1** (SQLite relational persistence) + **Cloudflare KV** (sessions, rate limiting, share cache).
+Arcdraw is architected to run on the **Cloudflare Free Tier** as a single unified Worker (`app.arcdraw.workers.dev`):
+- **Next.js Static Export (`apps/web/out`)** served via Workers Static Assets (`ASSETS` binding) — bypasses SSR Worker bundle size limits.
+- **Hono Edge API + `BoardRoomDO` Durable Object** (SQLite + WebSocket Hibernation API + WebRTC voice signaling).
+- **Cloudflare D1** (`unamed-db` SQLite persistence) + **Cloudflare KV** (sessions, rate limiting, share cache).
 
 ---
 
@@ -25,27 +25,26 @@ pnpm --filter api exec wrangler kv namespace create KV
 # Copy the printed id into apps/api/wrangler.jsonc -> kv_namespaces[0].id
 ```
 
-### 3. Apply Remote D1 Migrations (and Optional Starter Seed)
+### 3. Apply Remote D1 Migrations
 ```bash
 pnpm --filter api exec wrangler d1 migrations apply unamed-db --remote
 ```
 
-### 4. Set Worker Secrets
-```bash
-# Optional: Google Gemini Free API key for AI Studio
-pnpm --filter api exec wrangler secret put GEMINI_API_KEY
-```
+### 4. Set Production Worker Secrets
+Upload `AUTH_SECRET` (min 16 chars), `APP_ENV="production"`, `APP_ORIGIN` / `WEB_ORIGIN`, and optional email/OAuth credentials (`BREVO_API_KEY`, `GOOGLE_CLIENT_ID`, `GITHUB_CLIENT_ID`, etc.) via `wrangler secret bulk`.
+> **BYOK AI Security:** Server-side AI keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) are **disabled** in production. Users connect their own LLM keys client-side inside browser-encrypted `AES-GCM` storage.
 
-To disable demo auth in production, set `DUMMY_AUTH_ENABLED = "false"` in `apps/api/wrangler.jsonc` `"vars"` once your production `AuthAdapter` is wired.
-
-### 5. Build & Deploy
+### 5. Build, Verify & Deploy
 ```bash
 pnpm typecheck
 pnpm test
-pnpm deploy
+pnpm run deploy
 ```
 
-### 6. Verify Worker Bundle Size (< 3 MiB Free-Tier Limit)
+### 6. GitHub Actions Auto-Deploy
+Commits pushed to `main` automatically trigger [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) using the `CLOUDFLARE_API_TOKEN` repository secret to build and deploy `app` seamlessly.
+
+### 7. Verify Worker Bundle Size (< 3 MiB Free-Tier Limit)
 ```bash
 cd apps/api
 ./node_modules/.bin/wrangler deploy --dry-run --outdir dist-check

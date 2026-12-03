@@ -1,96 +1,223 @@
-# Unamed
+# Arcdraw — Collaborative Infinite Whiteboard & Edge AI Workspace
 
-> **100% from-scratch collaborative whiteboard & visual workspace SaaS**, built for 60fps Canvas2D rendering and zero-cost Cloudflare Free-Tier edge deployment.
+> A full-stack, zero-bloat collaborative whiteboard and visual diagramming studio built from scratch with **Next.js 16**, **Hono**, **Cloudflare Workers**, **Durable Objects**, **Cloudflare D1**, **RoughJS**, and a **browser-encrypted BYOK AI Canvas Agent**.
 
-Brand constants (`name`, `tagline`, `storagePrefix`, `accentColor`) are centralized in [`packages/shared/src/brand.ts`](packages/shared/src/brand.ts) so renaming the application requires editing a single file.
+**Live App:** [https://app.arcdraw.workers.dev](https://app.arcdraw.workers.dev)
 
 ---
 
-## System Architecture
+## Visual Previews
+
+![Arcdraw Landing Studio & Interactive Mini Canvas](docs/screenshots/hero-landing.png)
+
+| Infinite Canvas & Microservices Studio | Live Room Presence, Cursors & 3D Avatars |
+| :---: | :---: |
+| ![Arcdraw Canvas Workspace](docs/screenshots/board-workspace.png) | ![Arcdraw Live Rooms & Animated Cursors](docs/screenshots/live-collab-sections.png) |
+
+| First-Time 3D Avatar & Unique `@username` Onboarding | Browser-Encrypted 17-Provider BYOK LLM Vault |
+| :---: | :---: |
+| ![Arcdraw Profile Onboarding Modal](docs/screenshots/profile-onboarding.png) | ![Arcdraw BYOK AI Provider Selector](docs/screenshots/settings-byok.png) |
+
+---
+
+## Architecture Overview
+
+This monorepo is organized into 3 TypeScript pnpm workspaces + automated Vitest suites:
+
+```
+arcdraw/
+├── apps/
+│   ├── web/                        # Frontend Workspace (Next.js 16 Static Export + React 19 + Tailwind v4)
+│   │   ├── src/
+│   │   │   ├── app/                # App Router pages (/, /board, /dashboard, /templates, /settings, /login, /share)
+│   │   │   ├── components/
+│   │   │   │   ├── ai/             # AiProviderConfigPanel (17 BYOK providers + dynamic model discovery)
+│   │   │   │   ├── brand/          # BrandLogo, AiProviderIcon, OwlMascot, WorkspaceTourGuide
+│   │   │   │   ├── canvas/         # InteractiveCanvas, StyleInspector, LiveStudioCapsule, CollabDrawer, AiStudioDrawer
+│   │   │   │   ├── dashboard/      # WorkspaceShell & board management views
+│   │   │   │   ├── landing/        # LandingNavbar, LandingMiniCanvas, StudioSections, StudioWindowPlate, AnimatedStudioCursor
+│   │   │   │   ├── profile/        # ProfileOnboardingModal (10 3D avatars + live unique @username claim)
+│   │   │   │   └── ui/             # Button, Input, Sheet, Dialog, UserAvatar, ThemeHydrator
+│   │   │   ├── engine/             # 100% custom Canvas2D engine (bounds, hitTest, bindings, snapping, history, mermaid, export)
+│   │   │   ├── lib/                # aiKeyVault (AES-GCM), aiProviders, aiCanvasTools, aiCanvasAgent, collabClient, localProfile
+│   │   │   └── stores/             # Zustand stores (canvasStore, viewportStore, collabStore, workspaceStore, uiStore)
+│   │   ├── public/
+│   │   │   ├── avatars/            # 10 yellow-accented 3D cartoon avatars (avatar-01.webp .. avatar-10.webp)
+│   │   │   └── fonts/              # Bundled Virgil hand-drawn WOFF2
+│   │   └── package.json
+│   │
+│   └── api/                        # Edge Backend Service (Cloudflare Worker + Hono + Drizzle ORM)
+│       ├── src/
+│       │   ├── adapters/           # JwtAuthAdapter, BrevoEmailAdapter, ResendEmailAdapter, ConsoleEmailAdapter, LocalAssetMetadata
+│       │   ├── db/                 # Drizzle SQLite schema & seed helpers
+│       │   ├── durable-objects/    # BoardRoomDO (SQLite storage + WebSocket Hibernation + D1 alarm flushes)
+│       │   ├── lib/                # Edge crypto helpers
+│       │   ├── middleware/         # CORS, 30-day HS256 JWT auth context, KV rate limiter, error handler
+│       │   ├── routes/             # /api/health, /auth, /profiles, /boards, /workspaces, /folders, /share, /versions, /libraries, /ai, /assets
+│       │   ├── types.ts
+│       │   └── index.ts            # Hono router + WebSocket /ws/board/:id upgrade + Static ASSETS fallback
+│       ├── drizzle/                # Versioned Cloudflare D1 SQL migrations
+│       ├── wrangler.jsonc
+│       └── package.json
+│
+├── packages/
+│   └── shared/                     # Shared Library Workspace (@unamed/shared)
+│       ├── src/
+│       │   ├── avatars.ts          # AVATAR_CATALOG (10 presets) & username normalization/validation
+│       │   ├── brand.ts            # Centralized BRAND config & color tokens
+│       │   ├── contracts.ts        # Zod API & DTO contracts
+│       │   ├── elements.ts         # Immutable CanvasElement union & defaults
+│       │   ├── protocol.ts         # Real-time WebSocket message & presence schemas
+│       │   ├── reconcile.ts        # Deterministic (version, versionNonce) CRDT reconciliation
+│       │   └── schema/             # Element & Scene schemas
+│       └── package.json
+│
+├── tests/                          # Unified Vitest Test Suites
+│   ├── api.test.ts                 # Hono API, JWT auth, BYOK-only /api/ai & SSRF proxy guards
+│   ├── diagrams.test.ts            # Mermaid & Markdown mindmap layout converters
+│   ├── engine.test.ts              # Geometry, transforms, bindings, snapping, clipboard & undo/redo
+│   ├── profile-and-ai.test.ts      # Avatar catalog, @username rules, AES-GCM masking & AI canvas tools
+│   ├── shared.test.ts              # Shared schemas & CRDT reconciliation
+│   └── templates.test.ts           # Built-in board template integrity
+│
+├── .github/workflows/deploy.yml    # Automated build & Cloudflare Worker deploy on push to main
+├── docs/                           # Architecture docs & visual previews
+│   ├── screenshots/                # Verified UI showcase captures
+│   ├── DEPLOYMENT.md
+│   ├── DESIGN_SYSTEM.md
+│   └── REFERENCE_MAP.md
+└── package.json                    # Monorepo root workspaces & scripts
+```
+
+### Edge Request & Data Flow
 
 ```mermaid
 flowchart LR
-  Browser["Next.js 16 Static Export\n(Canvas2D + RoughJS + perfect-freehand)"]
-  Assets["Cloudflare Workers Static Assets\n(apps/web/out)"]
-  Hono["Hono Edge API\n(apps/api)"]
+  Browser["Browser (Next.js Static Export +\nAES-GCM BYOK Vault +\nTool-Calling AI Agent)"]
+  Assets["Workers Static Assets\n(apps/web/out)"]
+  Hono["Hono Edge Worker\n(app.arcdraw.workers.dev)"]
   DO["BoardRoomDO\n(Durable Object SQLite +\nWebSocket Hibernation)"]
-  D1["Cloudflare D1\n(SQLite via Drizzle ORM)"]
-  KV["Cloudflare KV\n(Sessions, Rate Limit, Share Cache)"]
-  Gemini["Google Gemini Free API\n(Text-to-Diagram & Explain)"]
+  D1[("Cloudflare D1\n(unamed-db)")]
+  KV[("Cloudflare KV\n(Sessions & Rate Limits)")]
+  LLM["User's Chosen LLM API\n(17 Providers + Ollama)"]
 
-  Browser <-->|"HTTPS / Static HTML"| Assets
+  Browser <-->|"HTTPS Static HTML/WebP"| Assets
   Browser <-->|"REST JSON (/api/*)"| Hono
   Browser <-->|"WebSocket (/ws/board/:id)"| DO
+  Browser -->|"Direct HTTPS / Stateless Relay"| LLM
   Hono --> D1
   Hono --> KV
-  Hono --> Gemini
   DO -->|"Alarm-throttled flush"| D1
 ```
 
 ---
 
-## Feature Matrix
+## Core Features
 
-- **100% Scratch Canvas Engine (`apps/web/src/engine/`):**
-  - Dual-layer DPR-scaled Canvas2D renderer (Static layer with `RoughGenerator` `versionNonce` caching + Interactive overlay with frustum culling).
-  - 12 element types: Rectangle, Ellipse, Diamond, Sticky Note, Line, Arrow (straight/curved/elbowed + arrowheads), Pressure-sensitive Freedraw (`perfect-freehand`), Text (standalone & shape-bound), Frame (clipping + presentation mode), Image (IndexedDB `idb`), Mindmap Node (bezier branches + `Tab`/`Enter` layout), and Embed.
-  - Smart edge-snapping arrow bindings, 8-point resize & rotation handles, smart alignment guides, multi-point linear editor, drag-through eraser, laser pointer trails, light/dark smart color mapping, and bounded Undo/Redo (`Cmd/Ctrl+Z`).
-- **Structured Diagrams & Gemini AI Studio:**
-  - Mermaid Flowchart & Markdown-to-Mindmap converters with live SVG preview.
-  - Gemini AI Studio (`Text-to-Diagram`, `Text-to-Mindmap`, `Analyze/Explain Canvas`).
-  - Export to `1x`/`2x`/`3x` PNG, vector SVG, and portable `.unamed.json` (with embedded image files).
-  - Starter Stencil Library + custom saved user libraries.
+- **100% Custom 60fps Canvas2D Engine (`apps/web/src/engine/`):**
+  - Dual-layer DPR-scaled rendering (`RoughGenerator` `versionNonce` offscreen caching + frustum-culled interactive overlay).
+  - 12 element types: Rectangle, Ellipse, Diamond, Sticky Note, Line, Arrow (straight/curved/elbowed + dynamic arrowheads), Pressure-sensitive Freedraw (`perfect-freehand`), Text (standalone & bound), Frame, Image (`idb`), Mindmap Node, and Code Block / Embed.
+  - Smart edge-snapping arrow bindings, multi-page workspace isolation, smart alignment guides, context menu, and `1x`/`2x`/`3x` PNG, SVG, WebP, HTML, and `.arcdraw.json` export.
 - **Real-Time Edge Multiplayer (`BoardRoomDO`):**
-  - WebSocket Hibernation API + DO SQLite storage + Alarm-throttled D1 persistence.
-  - Deterministic `(version, versionNonce)` CRDT reconciliation.
-  - Live collaborator cursors, selection highlights, viewport Follow mode, offline IndexedDB draft recovery, and View-Only / Edit share links.
-- **SaaS Workspace Dashboard:**
-  - Collapsible sidebar, folders tree, grid/list board views with live thumbnails, starred/recent/trash filters, 7 built-in starter templates, Command Palette (`Cmd/Ctrl+K`), and Version History snapshots.
+  - Instant room creation (`Go live`), Watch-only / Edit link switching, host lock controls, WebRTC audio huddle, live collaborator cursors, viewport Follow mode, and pinned shape links in Room Chat.
+- **Local Identity, 3D Avatars & Unique D1 `@username`:**
+  - First-time onboarding modal lets visitors pick from 10 yellow-accented 3D avatars, enter a Display Name, and claim a D1-enforced unique `@username` (or continue immediately as an auto-assigned Guest).
+  - Avatars and `@username` handles sync live into Room Chat, the People tab, top-right Presence capsule, and canvas cursors.
+- **Zero-Exposure BYOK Multi-Provider AI & Canvas Tool-Calling Agent:**
+  - Zero shared developer/server AI keys. Users connect their own API key from **17 supported providers** (Groq, OpenAI, Google Gemini, Anthropic, xAI, DeepSeek, Mistral AI, OpenRouter, Qwen, Together AI, Cerebras, Fireworks AI, Perplexity, Cohere, SambaNova, Ollama Local, or Custom OpenAI-compatible endpoints) with live dynamic model discovery.
+  - Once connected, the **Arcdraw AI Agent** calls structured canvas tools (`get_canvas_state`, `create_elements`, `connect_elements`, `create_structured_diagram`, `update_elements`, `delete_elements`, `organize_into_frames`, `fit_viewport`) with full Undo (`Ctrl+Z`) and live room sync.
 
 ---
 
-## Local Development
+## Quick Start
 
+### 1. Prerequisites
+- **Node.js**: `>= 22.0.0` (tested on `v24.x`)
+- **pnpm**: `12.x` (`corepack enable` or `npm i -g pnpm`)
+
+### 2. Installation
 ```bash
-# 1. Install workspace dependencies
 pnpm install
+```
 
-# 2. Apply local D1 migrations and seed demo data (Alex Rivera & Sam Chen)
+### 3. Environment Configuration
+```bash
+cp apps/api/.dev.vars.example apps/api/.dev.vars
+cp apps/web/.env.example apps/web/.env.local
+```
+
+Optional local secrets in `apps/api/.dev.vars`:
+- `AUTH_SECRET`: Minimum 16-character secret for signing 30-day JWT auth tokens (outside development).
+- `BREVO_API_KEY` / `RESEND_API_KEY` & `EMAIL_FROM`: Email delivery for verification/invites (falls back to `ConsoleEmailAdapter` locally).
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` & `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`: Optional OAuth login.
+
+> AI API keys are **never configured on the server** — connect your personal LLM key directly in the browser under `/settings` or the AI Agent Drawer.
+
+### 4. Initialize Local Database
+```bash
 pnpm db:migrate:local
 pnpm db:seed:local
+```
 
-# 3. Optional: enable Gemini AI Studio locally
-cp apps/api/.dev.vars.example apps/api/.dev.vars
-# Add GEMINI_API_KEY="..." inside apps/api/.dev.vars
-
-# 4. Run Next.js (:3000) and Wrangler Worker (:8787) concurrently
+### 5. Run Locally
+```bash
 pnpm dev
 ```
 
-Or test the unified production bundle (Workers serving `apps/web/out` + API + Durable Objects):
+- **Web App (Next.js Dev):** [http://localhost:3000](http://localhost:3000)
+- **Worker + Static Bundle + API:** [http://localhost:8787](http://localhost:8787)
 
+---
+
+## Available Scripts
+
+From the repository root:
+
+| Command | Description |
+| :--- | :--- |
+| `pnpm dev` | Starts Next.js web (`:3000`) and Cloudflare Worker API (`:8787`) in parallel. |
+| `pnpm build` | Builds `@unamed/shared`, static Next.js export (`apps/web/out`), and typechecks `api`. |
+| `pnpm typecheck` | Runs `tsc --noEmit` across all workspaces (`shared`, `api`, `web`). |
+| `pnpm test` | Runs the complete Vitest test suite (`tests/`). |
+| `pnpm db:generate` | Generates a new Drizzle SQL migration from `apps/api/src/db/schema.ts`. |
+| `pnpm db:migrate:local` | Applies pending D1 migrations to the local Wrangler SQLite store. |
+| `pnpm db:seed:local` | Seeds sample workspace & boards into local D1. |
+| `pnpm run deploy` | Builds all workspaces and deploys the unified Worker via Wrangler. |
+
+For design tokens and motion rules, see [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).  
+For Cloudflare provisioning details, see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+---
+
+## Security Architecture
+
+1. **Client-Side Encrypted BYOK Key Vault:** LLM API keys never enter D1, KV, cookies, or logs. Keys are encrypted in-browser via **Web Crypto AES-GCM** with a non-extractable 256-bit `CryptoKey` stored in IndexedDB (`arcdraw-crypto-vault`), with an optional RAM-only session mode that clears on tab close.
+2. **Zero Shared Server AI Keys & SSRF Relay Protection:** `/api/ai/diagram` rejects server-key fallback (`403 BYOK_CLIENT_REQUIRED`). When a provider requires a CORS relay, `/api/ai/proxy` validates strict HTTPS allowlists (`ALLOWED_PROVIDER_HOSTS`) and blocks private/loopback networks without persisting headers or payloads.
+3. **Database-Enforced Unique `@username` Claims:** `/api/profiles/claim` validates handles against reserved patterns, enforces D1 `UNIQUE` uniqueness (`409 USERNAME_TAKEN`), and binds updates to a SHA-256 hashed browser `claimTokenHash`.
+4. **Edge Rate Limiting & Auth:** Sensitive routes use KV-backed sliding rate limiters (`kvRateLimiter`), Zod schema validation, and 30-day HS256 JWTs with KV revocation blocklists.
+
+---
+
+## Database Schema
+
+Relational schemas live in [`apps/api/src/db/schema.ts`](apps/api/src/db/schema.ts) and are versioned in `apps/api/drizzle/`:
+- `local_profiles` (`username` unique handle, `display_name`, `avatar_id`, `avatar_color`, `claim_token_hash`)
+- `users`, `workspaces`, `workspace_members`, `workspace_invites`, `folders`
+- `boards`, `board_snapshots`, `board_assets`, `board_comments`, `custom_libraries`, `dev_email_inbox`
+
+Apply migrations remotely before deploying schema updates:
 ```bash
-pnpm build
-pnpm --filter api dev
-# Open http://localhost:8787
-```
-
-### Verification Commands
-
-```bash
-pnpm typecheck   # Typechecks packages/shared, apps/web, and apps/api
-pnpm test        # Runs Vitest unit & API smoke tests
-pnpm build       # Builds shared types & Next.js static export (apps/web/out)
+pnpm --filter api exec wrangler d1 migrations apply unamed-db --remote
 ```
 
 ---
 
-## Swapping Pluggable Adapters
+## Unified Deployment (Cloudflare Workers + GitHub Actions)
 
-All external auth, email, and binary storage services sit behind TypeScript interfaces in [`packages/shared/src/adapters.ts`](packages/shared/src/adapters.ts):
+The entire monorepo runs as a **single unified Cloudflare Worker** at [https://app.arcdraw.workers.dev](https://app.arcdraw.workers.dev):
 
-| Concern | Current Adapter | Production Swap Target |
-| :--- | :--- | :--- |
-| **Auth** | `DummyAuthAdapter` (`apps/api/src/adapters/dummyAuth.ts`) | Better Auth / Clerk / OAuth (`getSession`, `logout`) |
-| **Email** | `ConsoleEmailAdapter` (`apps/api/src/adapters/consoleEmail.ts`) | Resend / Postmark / SES (`send`) |
-| **Asset Storage** | `LocalStorageAdapter` (`apps/web/src/lib/localStorageAdapter.ts`) | Cloudflare R2 / Cloudinary (`upload`, `getUrl`, `delete`) |
+- `/` , `/board`, `/dashboard`, `/templates`, `/settings` → Static Assets (`apps/web/out`)
+- `/api/*` → Hono Edge API Worker
+- `/ws/board/:id` → `BoardRoomDO` Durable Object WebSocket Room
+
+Every push to `main` automatically runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) (`pnpm install --frozen-lockfile` → `pnpm build` → `pnpm --filter api run deploy`) using the repository's `CLOUDFLARE_API_TOKEN` secret.

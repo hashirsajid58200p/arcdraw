@@ -1,13 +1,13 @@
-# Reference Architecture & Codebase Map — Unamed
+# Reference Architecture & Codebase Map — Arcdraw
 
 > **Reference Root:** `/home/hashirsajid58200p/Documents/Coding/Projects/full-stack/references/unamed`
-> **Rule:** Treat all repositories in `references/unamed/` as **read-only code and design references**. Never install `node_modules` inside `references/unamed/`, and never import `@excalidraw/excalidraw`, `tldraw`, or `@plait-board/drawnix` into `unamed`.
+> **Rule:** Treat reference repositories as **read-only code and design references**. Never install `node_modules` inside them, and never import third-party whiteboard libraries directly into **Arcdraw**.
 
 ---
 
 ## 1. Canvas Engine, Geometry & Rendering (`excalidraw` & `drawnix`)
 
-| Unamed Feature / Module | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
+| Arcdraw Feature / Module | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
 | :--- | :--- | :--- | :--- |
 | **Flat JSON Element Schema** | `excalidraw` | `packages/element/src/types.ts`<br>`packages/element/src/newElement.ts`<br>`packages/element/src/typeChecks.ts` | Flat immutable element records (`id`, `type`, `x`, `y`, `width`, `height`, `angle`, `strokeColor`, `backgroundColor`, `fillStyle`, `strokeWidth`, `roughness`, `seed`, `version`, `versionNonce`, `isDeleted`, `boundElements`, `groupIds`, `frameId`). |
 | **RoughJS & Canvas Renderer** | `excalidraw` | `packages/element/src/renderElement.ts`<br>`packages/element/src/shape.ts`<br>`packages/excalidraw/scene/Renderer.ts`<br>`packages/excalidraw/renderer/renderNewElementScene.ts` | RoughJS deterministic `seed` caching, offscreen canvas / `WeakMap` shape caching (`containerCache.ts`), DPR-aware static vs interactive canvas layering. |
@@ -27,7 +27,7 @@
 
 ## 2. Canvas Editor HUD, Toolbars & Interactions (`tldraw` & `drawnix` & `excalidraw`)
 
-| Unamed HUD Component | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
+| Arcdraw HUD Component | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
 | :--- | :--- | :--- | :--- |
 | **Minimal Canvas Shell & Breakpoints** | `tldraw` | `packages/tldraw/src/lib/ui/TldrawUi.tsx`<br>`packages/tldraw/src/lib/ui/context/breakpoints.tsx`<br>`packages/tldraw/src/lib/ui/constants.ts` | Zero-clutter full-bleed canvas layout, responsive toolbar collapse, keyboard-driven HUD toggles. |
 | **Floating Primary Toolbar** | `tldraw`<br>`drawnix` | `tldraw/packages/tldraw/src/lib/ui/components/Toolbar/DefaultToolbar.tsx`<br>`tldraw/packages/tldraw/src/lib/ui/components/Toolbar/DefaultToolbarContent.tsx`<br>`tldraw/packages/tldraw/src/lib/ui/components/Toolbar/OverflowingToolbar.tsx`<br>`drawnix/packages/drawnix/src/components/toolbar/creation-toolbar.tsx` | Bottom-center floating pill (`~44-48px` tall, `1px` hairline border, soft ambient shadow) with overflow popover, tool-lock toggle (`ToggleToolLockedButton.tsx`), and active tool tint. |
@@ -41,9 +41,9 @@
 
 ## 3. Real-Time Collaboration & Room Sync (`excalidraw-room` & `excalidraw`)
 
-| Unamed Realtime Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
+| Arcdraw Realtime Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
 | :--- | :--- | :--- | :--- |
-| **Room Join, Presence & Broadcast** | `excalidraw-room` | `src/index.ts` | `join-room`, `first-in-room`, `room-user-change`, volatile cursor/viewport broadcasts vs durable scene delta broadcasts, `user-follow` / `unfollow` room pattern. (Adapted in Unamed to Cloudflare Durable Object `BoardRoomDO` + WebSocket Hibernation API.) |
+| **Room Join, Presence & Broadcast** | `excalidraw-room` | `src/index.ts` | `join-room`, `first-in-room`, `room-user-change`, volatile cursor/viewport broadcasts vs durable scene delta broadcasts, `user-follow` / `unfollow` room pattern. (Adapted in **Arcdraw** to Cloudflare Durable Object `BoardRoomDO` + WebSocket Hibernation API.) |
 | **Scene Reconciliation & Conflict Resolution** | `excalidraw` | `packages/excalidraw/data/reconcile.ts`<br>`packages/element/src/comparisons.ts` | Deterministic last-write-wins per element using `(version, versionNonce)` tie-breaking so concurrent edits converge cleanly without locking. |
 | **Collaborator Cursors & Viewport Following** | `tldraw`<br>`excalidraw` | `tldraw/packages/tldraw/src/lib/ui/components/DefaultFollowingIndicator.tsx`<br>`excalidraw/packages/excalidraw/components/App.cursor.ts` | Throttled cursor broadcast (~30–50ms), colored user pointer badges, click-avatar-to-follow-viewport border indicator. |
 
@@ -51,7 +51,7 @@
 
 ## 4. SaaS Dashboard, Workspace Shell & Navigation (`plane` & `affine`)
 
-| Unamed Dashboard Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
+| Arcdraw Dashboard Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
 | :--- | :--- | :--- | :--- |
 | **Linear-Grade Dashboard Shell & Sidebar** | `plane`<br>`affine` | `plane/apps/web/components/sidebar/resizable-sidebar.tsx`<br>`plane/apps/web/components/sidebar/sidebar-wrapper.tsx`<br>`plane/apps/web/components/sidebar/sidebar-navigation.tsx`<br>`affine/packages/frontend/core/src/modules/app-sidebar/views/index.tsx` | Collapsible/resizable left rail (`~240px`), workspace switcher header, 1px hairline separation, crisp active nav item states. |
 | **Command Palette (`Cmd/Ctrl+K`)** | `plane` | `plane/apps/web/components/power-k/core/`<br>`plane/apps/web/components/power-k/global-shortcuts.tsx`<br>`plane/apps/web/components/power-k/menus/` | Global `Cmd/Ctrl+K` modal for switching boards, creating new boards, jumping to templates/settings, and invoking canvas actions. |
@@ -63,7 +63,7 @@
 
 ## 5. Marketing Landing Page, Auth & Share / Member Modals (`midday` & `dub`)
 
-| Unamed Marketing / Modal Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
+| Arcdraw Marketing / Modal Feature | Reference Repo | Exact Reference File Path(s) | What to Study & Adapt |
 | :--- | :--- | :--- | :--- |
 | **Anti-AI-Slop Monochrome Landing Grid** | `midday` | `apps/website/src/styles/globals.css`<br>`apps/website/tailwind.config.ts`<br>`apps/website/src/components/header.tsx`<br>`apps/website/src/components/footer.tsx`<br>`apps/website/src/components/hero-image.tsx` | Tight editorial typography, hairline 1px structural grids, high-contrast monochrome surfaces, interactive product frame without neon/gradient clutter. |
 | **Share Dialog & Access Controls** | `dub` | `apps/web/ui/modals/share-dashboard-modal.tsx`<br>`apps/web/ui/modals/invite-code-modal.tsx` | Clean link-sharing modal (Anyone with link: View / Comment / Edit, copy link button, regenerate token). |

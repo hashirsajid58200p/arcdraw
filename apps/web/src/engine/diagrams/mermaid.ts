@@ -42,7 +42,7 @@ function parseNodeToken(raw: string): GraphNodeSpec {
 
 /**
  * Converts Mermaid syntax (`flowchart`, `graph`, `sequenceDiagram`, `mindmap`, `erDiagram`)
- * into native, editable Unamed elements with topological layered auto-layout.
+ * into native, editable Arcdraw elements with topological layered auto-layout.
  */
 export function mermaidToCanvasElements(
   definition: string,
