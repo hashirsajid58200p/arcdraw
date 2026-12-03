@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Caveat, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { AnimateUIProvider } from "@animate-ui/react/provider";
 import { BRAND } from "@unamed/shared";
+import { ProfileOnboardingModal } from "@/components/profile/ProfileOnboardingModal";
 import { ThemeHydrator } from "@/components/ui/ThemeHydrator";
 import "./globals.css";
 
@@ -75,7 +76,10 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen antialiased">
         <ThemeHydrator />
-        <AnimateUIProvider reducedMotion="user">{children}</AnimateUIProvider>
+        <AnimateUIProvider reducedMotion="user">
+          {children}
+          <ProfileOnboardingModal />
+        </AnimateUIProvider>
       </body>
     </html>
   );

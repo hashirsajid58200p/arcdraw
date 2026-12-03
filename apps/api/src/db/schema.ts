@@ -151,3 +151,14 @@ export const boardComments = sqliteTable("board_comments", {
   resolved: integer("resolved", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
+
+export const localProfiles = sqliteTable("local_profiles", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  avatarId: text("avatar_id").notNull().default("avatar-01"),
+  avatarColor: text("avatar_color").notNull().default("#EB9B16"),
+  claimTokenHash: text("claim_token_hash").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});

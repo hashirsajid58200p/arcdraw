@@ -16,9 +16,11 @@ import {
   type SaveBoardSceneInput,
   type SceneData,
   type UpdateBoardInput,
+  type UpdateLocalProfileInput,
   type WorkspaceDto,
   type WorkspaceInviteDto,
   type WorkspaceMemberDto,
+  type ClaimLocalProfileInput,
 } from "@unamed/shared";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -281,6 +283,62 @@ export const apiClient = {
       clusters?: Array<{ title: string; noteIds: string[] }>;
     }>("/api/ai/diagram", {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  proxyAi: (input: {
+    url: string;
+    method: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string;
+    allowCustomHost?: boolean;
+  }) =>
+    fetch(`${API_BASE}/api/ai/proxy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+
+  checkUsername: (username: string, excludeId?: string) => {
+    const qs = new URLSearchParams({ username });
+    if (excludeId) qs.set("excludeId", excludeId);
+    return apiFetch<{ available: boolean; normalized: string; reason?: string }>(
+      `/api/profiles/check?${qs.toString()}`,
+    );
+  },
+
+  claimLocalProfile: (input: ClaimLocalProfileInput) =>
+    apiFetch<{
+      profile: {
+        id: string;
+        username: string;
+        displayName: string;
+        avatarId: string;
+        avatarUrl: string | null;
+        avatarColor: string;
+      };
+      claimToken: string;
+    }>("/api/profiles/claim", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  updateLocalProfile: (profileId: string, claimToken: string, input: UpdateLocalProfileInput) =>
+    apiFetch<{
+      profile: {
+        id: string;
+        username: string;
+        displayName: string;
+        avatarId: string;
+        avatarUrl: string | null;
+        avatarColor: string;
+      };
+    }>("/api/profiles/me", {
+      method: "PATCH",
+      headers: {
+        "X-Profile-Id": profileId,
+        "X-Profile-Token": claimToken,
+      },
       body: JSON.stringify(input),
     }),
 };

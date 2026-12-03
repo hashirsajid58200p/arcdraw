@@ -1,39 +1,46 @@
 "use client";
 
-import React, { useState } from "react";
-import { Check, Code2, Copy, KeyRound, Layers } from "lucide-react";
-import type { AiProviderId, CanvasElement } from "@unamed/shared";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  RotateCcw,
+  Send,
+  Settings,
+  Wrench,
+} from "lucide-react";
+import type { CanvasElement } from "@unamed/shared";
+import { AiProviderConfigPanel } from "@/components/ai/AiProviderConfigPanel";
 import { AiProviderIcon } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { SelectTriggerButton } from "@/components/ui/select-trigger";
 import { StudioSidePanel } from "@/components/ui/sheet";
-import { apiClient } from "@/lib/apiClient";
+import { zoomToFitBounds } from "@/engine";
+import { runCanvasAiAgent, type AgentToolTrace } from "@/lib/aiCanvasAgent";
 import {
-  bumpElementVersion,
-  createElement,
-  getCommonBounds,
-  markdownToMindmapElements,
-  mermaidToCanvasElements,
-  zoomToFitBounds,
-} from "@/engine";
+  AI_CONFIG_UPDATED_EVENT,
+  loadAiVaultConfig,
+  type StoredAiConfig,
+} from "@/lib/aiKeyVault";
+import { AI_PROVIDERS } from "@/lib/aiProviders";
 import { useCanvasStore } from "@/stores/canvasStore";
+import { useUiStore } from "@/stores/uiStore";
 import { useViewportStore } from "@/stores/viewportStore";
 
-type AiMode = "architecture" | "flowchart" | "mindmap" | "explain" | "wireframe-code" | "cluster";
+interface DrawerChatTurn {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  traces?: AgentToolTrace[];
+}
 
-const PROVIDERS: Array<{ id: Exclude<AiProviderId, "arcdraw">; label: string }> = [
-  { id: "auto", label: "Arcdraw Cloud (Auto)" },
-  { id: "openai", label: "OpenAI GPT-4o mini" },
-  { id: "anthropic", label: "Anthropic Claude Haiku" },
-  { id: "gemini", label: "Google Gemini Flash" },
-];
+const STARTER_PROMPTS = [
+  "Build an event-driven checkout architecture with Gateway, Kafka, Redis, and Postgres",
+  "Create a user auth & JWT session flowchart with error branches",
+  "Organize my sticky notes into clean labeled frames",
+  "Inspect the current board and suggest improvements",
+] as const;
 
 export function AiStudioDrawer({
   open,
@@ -46,215 +53,116 @@ export function AiStudioDrawer({
   onStatus?: (msg: string) => void;
   onSceneCommitted?: (elements: CanvasElement[]) => void;
 }) {
+  const theme = useUiStore((s) => s.theme);
+  const [vaultMeta, setVaultMeta] = useState<StoredAiConfig | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [showConfig, setShowConfig] = useState(false);
+
   const [prompt, setPrompt] = useState("");
-  const [mode, setMode] = useState<AiMode>("architecture");
-  const [provider, setProvider] = useState<Exclude<AiProviderId, "arcdraw">>("auto");
-  const [showCustomKey, setShowCustomKey] = useState(false);
-  const [customKey, setCustomKey] = useState("");
+  const [turns, setTurns] = useState<DrawerChatTurn[]>([]);
+  const [liveTraces, setLiveTraces] = useState<AgentToolTrace[]>([]);
   const [loading, setLoading] = useState(false);
-  const [outputText, setOutputText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+
+  const refreshVault = () => {
+    void loadAiVaultConfig().then(({ meta, apiKey: key }) => {
+      setVaultMeta(meta);
+      setApiKey(key);
+    });
+  };
+
+  useEffect(() => {
+    if (open) refreshVault();
+    window.addEventListener(AI_CONFIG_UPDATED_EVENT, refreshVault);
+    return () => window.removeEventListener(AI_CONFIG_UPDATED_EVENT, refreshVault);
+  }, [open]);
 
   if (!open) return null;
 
-  const tagWithActivePage = (els: CanvasElement[], pageId: string): CanvasElement[] =>
-    pageId === "page-1" ? els : els.map((e) => ({ ...e, pageId }));
+  const activeProvider = AI_PROVIDERS.find((p) => p.id === vaultMeta?.provider) ?? null;
+  const isConfigured = Boolean(
+    vaultMeta &&
+      vaultMeta.model &&
+      (!activeProvider?.requiresKey || apiKey.trim().length > 0),
+  );
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const st = useCanvasStore.getState();
-    const activeEls = st.elements.filter(
-      (el) => !el.isDeleted && (el.pageId ?? "page-1") === st.activePageId,
-    );
+  const runPrompt = async (textToRun: string) => {
+    const cleanPrompt = textToRun.trim();
+    if (!cleanPrompt || loading) return;
 
-    if (!prompt.trim() && mode !== "explain" && mode !== "wireframe-code" && mode !== "cluster") {
+    if (!isConfigured || !vaultMeta) {
+      setShowConfig(true);
+      setErrorMsg("Connect your own LLM API key and pick a model first.");
       return;
     }
 
-    setLoading(true);
+    const userTurn: DrawerChatTurn = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: cleanPrompt,
+    };
+    const nextHistory = [...turns, userTurn];
+    setTurns(nextHistory);
+    setPrompt("");
+    setLiveTraces([]);
     setErrorMsg(null);
-    setOutputText(null);
-    onStatus?.("Arcdraw AI generating...");
+    setLoading(true);
+    onStatus?.("AI agent working on canvas...");
 
+    const touchedIds: string[] = [];
     try {
-      const scopedEls =
-        st.selectedIds.length > 0
-          ? activeEls.filter((el) => st.selectedIds.includes(el.id))
-          : activeEls;
-
-      if (mode === "cluster") {
-        const stickies = scopedEls.filter((el) => el.type === "sticky");
-        if (stickies.length === 0) {
-          setErrorMsg("Add or select at least one sticky note on this page to cluster.");
-          setLoading(false);
-          return;
-        }
-        const notesJson = JSON.stringify(
-          stickies.map((s) => ({ id: s.id, text: s.type === "sticky" ? s.text : "" })),
-        );
-        const res = await apiClient.generateAiDiagram({
-          prompt: prompt.trim() || "Cluster these brainstorming notes by topic",
-          mode: "cluster",
-          contextJson: notesJson,
-          provider,
-          apiKeyOverride: customKey.trim() || undefined,
-        });
-
-        const clusters = res.clusters ?? [];
-        if (clusters.length > 0) {
-          let nextElements = [...st.elements];
-          const stickyMap = new Map(stickies.map((s) => [s.id, s]));
-          const frameEls: CanvasElement[] = [];
-
-          clusters.forEach((cluster, cIdx) => {
-            const cols = 2;
-            const colW = 200;
-            const rowH = 180;
-            const frameX = 120 + cIdx * 480;
-            const frameY = 140;
-            const frameW = 440;
-            const frameH = Math.max(240, Math.ceil(cluster.noteIds.length / cols) * rowH + 64);
-
-            const frame = createElement("frame", {
-              x: frameX,
-              y: frameY,
-              width: frameW,
-              height: frameH,
-              text: cluster.title,
-              pageId: st.activePageId,
-              appState: st.appState,
-            });
-            frameEls.push(frame);
-
-            cluster.noteIds.forEach((nId, idx) => {
-              const s = stickyMap.get(nId);
-              if (!s) return;
-              const rx = frameX + 20 + (idx % cols) * colW;
-              const ry = frameY + 40 + Math.floor(idx / cols) * rowH;
-              nextElements = nextElements.map((item) =>
-                item.id === s.id
-                  ? bumpElementVersion({ ...item, x: rx, y: ry, frameId: frame.id })
-                  : item,
-              );
-            });
-          });
-
-          const finalEls = [...nextElements, ...frameEls];
-          st.setElements(finalEls, true);
-          onSceneCommitted?.(finalEls);
-          onStatus?.(`Clustered into ${clusters.length} frames`);
-          setOutputText(
-            clusters.map((c) => `• ${c.title} (${c.noteIds.length} stickies)`).join("\n"),
-          );
-        }
-        setLoading(false);
-        return;
-      }
-
-      let contextJson: string | undefined;
-      let effectivePrompt = prompt.trim();
-
-      if (mode === "explain" || mode === "wireframe-code") {
-        const serialized = scopedEls.slice(0, 50).map((el) => ({
-          id: el.id,
-          type: el.type,
-          x: Math.round(el.x),
-          y: Math.round(el.y),
-          width: Math.round(el.width),
-          height: Math.round(el.height),
-          text: "text" in el ? el.text : "label" in el ? el.label : undefined,
-        }));
-        contextJson = JSON.stringify(serialized);
-        effectivePrompt =
-          effectivePrompt ||
-          (mode === "wireframe-code"
-            ? "Generate clean production React + Tailwind TSX from these wireframe shapes"
-            : "Summarize this diagram and highlight architectural improvements");
-      }
-
-      const res = await apiClient.generateAiDiagram({
-        prompt: effectivePrompt,
-        mode,
-        contextJson,
-        provider,
-        apiKeyOverride: customKey.trim() || undefined,
+      const result = await runCanvasAiAgent({
+        provider: vaultMeta.provider,
+        model: vaultMeta.model,
+        apiKey,
+        customBaseUrl: vaultMeta.customBaseUrl,
+        userPrompt: cleanPrompt,
+        history: turns.map((t) => ({ role: t.role, content: t.content })),
+        theme,
+        toolContext: {
+          getElements: () => useCanvasStore.getState().elements,
+          setElements: (next, commitHistory) => {
+            useCanvasStore.getState().setElements(next, commitHistory);
+            onSceneCommitted?.(next);
+          },
+          getSelectedIds: () => useCanvasStore.getState().selectedIds,
+          getActivePageId: () => useCanvasStore.getState().activePageId,
+          getAppState: () => useCanvasStore.getState().appState as unknown as Record<string, unknown>,
+          onFitBounds: (bounds) => {
+            useViewportStore
+              .getState()
+              .setViewport(zoomToFitBounds(bounds, window.innerWidth, window.innerHeight, 96));
+          },
+          refMap: new Map(),
+          touchedIds,
+        },
+        onTrace: (trace) => {
+          setLiveTraces((prev) => [...prev, trace]);
+        },
       });
 
-      if (mode === "explain") {
-        setOutputText(res.explanation || res.mermaid || "No output.");
-        onStatus?.("AI analysis complete");
-      } else if (mode === "wireframe-code") {
-        setOutputText(res.code || "// No code returned.");
-        onStatus?.("Generated React + Tailwind TSX");
-      } else if (mode === "mindmap") {
-        const md = res.markdown || res.mermaid || "";
-        const nodes = tagWithActivePage(markdownToMindmapElements(md, 140, 220), st.activePageId);
-        if (nodes.length > 0) {
-          const finalEls = [...st.elements, ...nodes];
-          st.setElements(finalEls, true);
-          onSceneCommitted?.(finalEls);
-          const b = getCommonBounds(nodes);
-          if (b) {
-            useViewportStore
-              .getState()
-              .setViewport(zoomToFitBounds(b, window.innerWidth, window.innerHeight, 96));
-          }
-          onStatus?.(`Inserted ${nodes.length} mindmap nodes`);
-        }
-      } else {
-        const mermaidStr = res.mermaid || "";
-        const els = tagWithActivePage(
-          mermaidToCanvasElements(mermaidStr, 140, 140),
-          st.activePageId,
-        );
-        if (els.length > 0) {
-          const finalEls = [...st.elements, ...els];
-          st.setElements(finalEls, true);
-          onSceneCommitted?.(finalEls);
-          const b = getCommonBounds(els);
-          if (b) {
-            useViewportStore
-              .getState()
-              .setViewport(zoomToFitBounds(b, window.innerWidth, window.innerHeight, 96));
-          }
-          onStatus?.(`Generated ${els.length} diagram elements`);
-        }
-        setOutputText(mermaidStr);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "AI generation failed";
-      setErrorMsg(
-        msg.includes("503") || msg.includes("AI_NOT_CONFIGURED")
-          ? "No server AI key configured for that provider. Expand 'Custom Key' above or choose Arcdraw Cloud."
-          : msg,
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: result.reply,
+          traces: result.toolTraces,
+        },
+      ]);
+      onStatus?.(
+        result.toolTraces.length > 0
+          ? `AI ran ${result.toolTraces.length} canvas action${result.toolTraces.length === 1 ? "" : "s"}`
+          : "AI reply ready",
       );
-      onStatus?.("AI unavailable");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "AI request failed.");
+      onStatus?.("AI request failed");
     } finally {
       setLoading(false);
+      setLiveTraces([]);
     }
   };
-
-  const handleInsertCodeCard = () => {
-    if (!outputText) return;
-    const st = useCanvasStore.getState();
-    const block = createElement("code-block", {
-      x: 160,
-      y: 160,
-      width: 440,
-      height: 280,
-      text: outputText,
-      pageId: st.activePageId,
-      appState: st.appState,
-    });
-    const next = [...st.elements, block];
-    st.setElements(next, true);
-    st.setSelectedIds([block.id]);
-    onSceneCommitted?.(next);
-    onStatus?.("Inserted Code Block on canvas");
-  };
-
-  const activeProviderMeta = PROVIDERS.find((p) => p.id === provider) ?? PROVIDERS[0]!;
 
   return (
     <StudioSidePanel
@@ -262,198 +170,207 @@ export function AiStudioDrawer({
       onClose={onClose}
       side="right"
       testId="ai-studio-drawer"
-      className="w-88"
-      title="Arcdraw AI"
-      subtitle="Multi-provider diagram & code engine"
+      className="w-96"
+      title="Arcdraw AI Agent"
+      subtitle={
+        isConfigured && activeProvider
+          ? `${activeProvider.name} · ${vaultMeta?.model}`
+          : "Bring your own LLM key"
+      }
       icon={
         <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
-          <AiProviderIcon provider={provider === "auto" ? "arcdraw" : provider} className="h-4 w-4" />
+          <AiProviderIcon provider={vaultMeta?.provider || "arcdraw"} className="h-4 w-4" />
         </span>
       }
     >
-      {/* Model / Provider Switcher + optional BYOK toggle */}
-      <div className="mb-3 space-y-2">
-        <div className="flex items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <SelectTriggerButton
-                controlSize="sm"
-                data-testid="ai-provider-select"
-                className="flex-1 text-xs"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <AiProviderIcon
-                    provider={provider === "auto" ? "arcdraw" : provider}
-                    className="h-3.5 w-3.5"
-                  />
-                  <span>{activeProviderMeta.label}</span>
-                </span>
-              </SelectTriggerButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-              {PROVIDERS.map((p) => (
-                <DropdownMenuItem
-                  key={p.id}
-                  onClick={() => setProvider(p.id)}
-                  className="justify-between"
-                >
-                  <span className="flex items-center gap-2">
-                    <AiProviderIcon
-                      provider={p.id === "auto" ? "arcdraw" : p.id}
-                      className="h-3.5 w-3.5"
-                    />
-                    <span>{p.label}</span>
-                  </span>
-                  {provider === p.id && <Check className="h-3.5 w-3.5 text-[var(--text-accent)]" />}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <button
-            type="button"
-            onClick={() => setShowCustomKey((v) => !v)}
-            title="Use custom provider API key"
-            aria-label="Toggle custom API key"
-            className={`t-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-              showCustomKey || customKey
-                ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-            }`}
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {showCustomKey && (
-          <Input
-            type="password"
-            controlSize="sm"
-            value={customKey}
-            onChange={(e) => setCustomKey(e.target.value)}
-            placeholder="Optional provider API key (kept in browser)..."
-          />
-        )}
-      </div>
-
-      <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-[11px]">
-        {(
-          [
-            ["architecture", "Arch"],
-            ["flowchart", "Flow"],
-            ["mindmap", "Mindmap"],
-            ["explain", "Explain"],
-            ["wireframe-code", "To Code"],
-            ["cluster", "Cluster"],
-          ] as const
-        ).map(([m, label]) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => setMode(m)}
-            className={`rounded-md px-2 py-1 font-medium ${
-              mode === m
-                ? "bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs"
-                : "text-[var(--text-secondary)]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <form onSubmit={handleGenerate} className="mt-3 space-y-2.5">
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          rows={3}
-          placeholder={
-            mode === "cluster"
-              ? "Optional grouping focus (clusters sticky notes on this page)..."
-              : mode === "wireframe-code"
-                ? "Optional styling hints for selected wireframe shapes..."
-                : mode === "explain"
-                  ? "Optional question about selected elements..."
-                  : "e.g. Microservices e-commerce architecture with Kafka, Redis, and Postgres"
-          }
-          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-        />
-        <Button type="submit" className="w-full" size="sm" disabled={loading}>
-          {loading
-            ? "Generating..."
-            : mode === "explain"
-              ? "Analyze Canvas"
-              : mode === "wireframe-code"
-                ? "Convert Wireframe → TSX"
-                : mode === "cluster"
-                  ? "Auto-Cluster Sticky Notes"
-                  : "Generate Diagram"}
-        </Button>
-      </form>
-
-      {!outputText && !loading && !errorMsg && (
-        <div className="mt-4 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Starter Prompts
-          </p>
-          <div className="space-y-1.5">
-            {[
-              "Event-driven checkout service with Kafka, Redis & Postgres",
-              "Zero-trust OAuth 2.0 + PKCE login flow with edge JWT",
-              "AI RAG pipeline with vector search, reranker & guardrails",
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => setPrompt(sample)}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-              >
-                {sample}
-              </button>
-            ))}
+      {/* Top Status & Quick Vault Toggle */}
+      <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-xs">
+        {isConfigured && activeProvider ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <AiProviderIcon
+              provider={activeProvider.id}
+              className="h-3.5 w-3.5 shrink-0 text-[var(--text-accent)]"
+            />
+            <span className="truncate font-mono text-[11px] text-[var(--text-primary)]">
+              {vaultMeta?.model}
+            </span>
           </div>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            <KeyRound className="h-3.5 w-3.5" />
+            No personal LLM key connected
+          </span>
+        )}
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowConfig((v) => !v)}
+            data-testid="ai-drawer-toggle-config"
+            className={`t-interactive inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium ${
+              showConfig
+                ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Settings className="h-3 w-3" />
+            {showConfig ? "Hide" : isConfigured ? "Change" : "Connect"}
+          </button>
+          <Link
+            href="/settings"
+            title="Full Settings"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <KeyRound className="h-3 w-3" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Inline BYOK Setup Panel */}
+      {(showConfig || !isConfigured) && (
+        <div className="mb-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          <AiProviderConfigPanel
+            compact
+            onSaved={({ hasKey }) => {
+              refreshVault();
+              if (hasKey) setShowConfig(false);
+            }}
+          />
         </div>
       )}
 
-      {errorMsg && (
-        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
-          {errorMsg}
-        </div>
-      )}
+      {/* Agent Conversation + Tool Call Traces */}
+      {isConfigured && (
+        <div className="flex h-[calc(100vh-260px)] min-h-[280px] flex-col">
+          <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto pr-1">
+            {turns.length === 0 ? (
+              <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Ask AI to build on canvas
+                </p>
+                <div className="space-y-1.5">
+                  {STARTER_PROMPTS.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => void runPrompt(sample)}
+                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left text-[11px] text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              turns.map((turn) => (
+                <div
+                  key={turn.id}
+                  className={`rounded-2xl border p-3 text-xs ${
+                    turn.role === "user"
+                      ? "ml-6 border-[var(--accent)]/35 bg-[var(--bg-active-tool)] text-[var(--text-primary)]"
+                      : "mr-2 border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-primary)]"
+                  }`}
+                >
+                  {turn.traces && turn.traces.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1">
+                      {turn.traces.map((tr) => (
+                        <span
+                          key={tr.id}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                        >
+                          {tr.ok ? (
+                            <CheckCircle2 className="h-2.5 w-2.5 text-emerald-500" />
+                          ) : (
+                            <Wrench className="h-2.5 w-2.5 text-amber-500" />
+                          )}
+                          {tr.summary}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
+                </div>
+              ))
+            )}
 
-      {outputText && (
-        <div className="mt-3 space-y-2">
-          <pre className="max-h-48 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5 font-mono text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap">
-            {outputText}
-          </pre>
-          {mode === "wireframe-code" && (
-            <div className="flex gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="flex-1"
-                onClick={() => {
-                  void navigator.clipboard.writeText(outputText);
-                  setCopiedCode(true);
-                  setTimeout(() => setCopiedCode(false), 1800);
+            {loading && (
+              <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-xs">
+                <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+                  <span>Drawing with canvas tools...</span>
+                </div>
+                {liveTraces.map((tr) => (
+                  <p key={tr.id} className="text-[11px] text-[var(--text-secondary)]">
+                    • {tr.summary}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-600 dark:text-red-400">
+                {errorMsg}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runPrompt(prompt);
+            }}
+            className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3"
+          >
+            <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 focus-within:border-[var(--accent)]">
+              <textarea
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void runPrompt(prompt);
+                  }
                 }}
-              >
-                {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedCode ? "Copied" : "Copy TSX"}
-              </Button>
+                rows={2}
+                placeholder="Tell AI what to draw, connect, or reorganize..."
+                data-testid="ai-agent-prompt-input"
+                className="flex-1 resize-none bg-transparent px-2 py-1 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              />
               <Button
-                type="button"
+                type="submit"
                 size="sm"
-                variant="secondary"
-                className="flex-1"
-                onClick={handleInsertCodeCard}
+                data-testid="ai-agent-send-btn"
+                disabled={loading || !prompt.trim()}
+                className="h-8 w-8 shrink-0 bg-[var(--accent)] p-0 text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
               >
-                <Code2 className="h-3.5 w-3.5" />
-                Place on Canvas
+                <Send className="h-3.5 w-3.5" />
               </Button>
             </div>
-          )}
+
+            {turns.length > 0 && (
+              <div className="flex items-center justify-between text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useCanvasStore.getState().undo();
+                    onSceneCommitted?.(useCanvasStore.getState().elements);
+                    onStatus?.("Undid last canvas edit");
+                  }}
+                  className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Undo canvas step
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTurns([])}
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  Clear chat
+                </button>
+              </div>
+            )}
+          </form>
         </div>
       )}
     </StudioSidePanel>

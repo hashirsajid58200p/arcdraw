@@ -202,7 +202,25 @@ export const CreateCustomLibraryInputSchema = z.object({
 });
 export type CreateCustomLibraryInput = z.infer<typeof CreateCustomLibraryInputSchema>;
 
-export const AiProviderIdSchema = z.enum(["auto", "arcdraw", "openai", "anthropic", "gemini"]);
+export const AiProviderIdSchema = z.enum([
+  "groq",
+  "openai",
+  "gemini",
+  "anthropic",
+  "xai",
+  "deepseek",
+  "mistral",
+  "openrouter",
+  "qwen",
+  "together",
+  "cerebras",
+  "fireworks",
+  "perplexity",
+  "cohere",
+  "sambanova",
+  "ollama",
+  "custom",
+]);
 export type AiProviderId = z.infer<typeof AiProviderIdSchema>;
 
 export const AiDiagramRequestSchema = z.object({
@@ -211,10 +229,27 @@ export const AiDiagramRequestSchema = z.object({
     .enum(["flowchart", "mindmap", "architecture", "wireframe", "explain", "wireframe-code", "cluster"])
     .default("flowchart"),
   contextJson: z.string().max(24000).optional(),
-  provider: AiProviderIdSchema.optional().default("auto"),
+  provider: AiProviderIdSchema.optional().default("gemini"),
   apiKeyOverride: z.string().max(256).optional(),
 });
 export type AiDiagramRequest = z.infer<typeof AiDiagramRequestSchema>;
+
+export const ClaimLocalProfileInputSchema = z.object({
+  id: z.string().min(3).max(64).optional(),
+  username: z.string().min(3).max(24),
+  displayName: z.string().trim().min(1).max(40),
+  avatarId: z.string().min(1).max(32),
+  avatarColor: z.string().min(4).max(16).default("#EB9B16"),
+});
+export type ClaimLocalProfileInput = z.infer<typeof ClaimLocalProfileInputSchema>;
+
+export const UpdateLocalProfileInputSchema = z.object({
+  username: z.string().min(3).max(24).optional(),
+  displayName: z.string().trim().min(1).max(40).optional(),
+  avatarId: z.string().min(1).max(32).optional(),
+  avatarColor: z.string().min(4).max(16).optional(),
+});
+export type UpdateLocalProfileInput = z.infer<typeof UpdateLocalProfileInputSchema>;
 
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),

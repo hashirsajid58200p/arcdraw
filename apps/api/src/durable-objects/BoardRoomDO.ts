@@ -24,6 +24,7 @@ interface SocketAttachment {
   clientId: string;
   userId: string;
   name: string;
+  username: string | null;
   color: string;
   avatarUrl: string | null;
   role: RoomRole;
@@ -379,6 +380,7 @@ export class BoardRoomDO extends DurableObject<EnvBindings> {
         clientId: att.clientId,
         userId: att.userId,
         name: att.name,
+        username: att.username ?? null,
         avatarUrl: att.avatarUrl,
         color: att.color,
         role: att.role ?? (att.readOnly ? "viewer" : "editor"),
@@ -566,12 +568,20 @@ export class BoardRoomDO extends DurableObject<EnvBindings> {
     const clientId = crypto.randomUUID();
     const effectiveReadOnly = this.computeEffectiveReadOnly({ role: assignedRole }, policy);
 
+    const rawAvatar = url.searchParams.get("avatarUrl")?.trim() ?? null;
+    const safeAvatarUrl =
+      rawAvatar && (rawAvatar.startsWith("/avatars/") || rawAvatar.startsWith("https://"))
+        ? rawAvatar
+        : null;
+    const rawUsername = url.searchParams.get("username")?.trim() || null;
+
     const initialAttachment: SocketAttachment = {
       clientId,
       userId: url.searchParams.get("userId") ?? "anonymous",
       name: url.searchParams.get("name") ?? "Guest",
+      username: rawUsername,
       color: url.searchParams.get("color") ?? BRAND.avatarPalette[0],
-      avatarUrl: null,
+      avatarUrl: safeAvatarUrl,
       role: assignedRole,
       readOnly: effectiveReadOnly,
       viaShareLink,
@@ -639,6 +649,7 @@ export class BoardRoomDO extends DurableObject<EnvBindings> {
       clientId: crypto.randomUUID(),
       userId: "anonymous",
       name: "Guest",
+      username: null,
       color: BRAND.avatarPalette[0],
       avatarUrl: null,
       role: "editor" as RoomRole,
@@ -830,6 +841,8 @@ export class BoardRoomDO extends DurableObject<EnvBindings> {
           senderClientId: attachment.clientId,
           userId: attachment.userId,
           name: attachment.name,
+          username: attachment.username ?? null,
+          avatarUrl: attachment.avatarUrl ?? null,
           color: attachment.color,
           text: trimmed,
           elementRefId: msg.elementRefId ?? null,

@@ -16,6 +16,7 @@ import { librariesRoute } from "./routes/libraries";
 import { aiRoute } from "./routes/ai";
 import { assetsRoute } from "./routes/assets";
 import { commentsRoute } from "./routes/comments";
+import { profilesRoute } from "./routes/profiles";
 import type { AppEnv } from "./types";
 
 export { BoardRoomDO } from "./durable-objects/BoardRoomDO";
@@ -38,6 +39,7 @@ app.route("/api/versions", versionsRoute);
 app.route("/api/libraries", librariesRoute);
 app.route("/api/ai", aiRoute);
 app.route("/api/assets", assetsRoute);
+app.route("/api/profiles", profilesRoute);
 
 // Real-time WebSocket upgrade routed to per-board Durable Object
 app.get("/ws/board/:id", async (c) => {

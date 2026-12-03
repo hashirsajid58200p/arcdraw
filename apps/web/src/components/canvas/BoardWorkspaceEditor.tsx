@@ -280,6 +280,8 @@ export function BoardWorkspaceEditor({
           : shareToken || resolvedBoardId.startsWith("live-")
             ? `Guest ${guestSuffix}`
             : "Host"),
+      username: localProfile.username,
+      avatarUrl: localProfile.avatarUrl,
       avatarColor: harmonizeAvatarColor(localProfile.avatarColor),
     };
 
@@ -290,6 +292,8 @@ export function BoardWorkspaceEditor({
       boardId: resolvedBoardId,
       userId: user.id,
       name: user.name,
+      username: user.username,
+      avatarUrl: user.avatarUrl,
       color: harmonizeAvatarColor(user.avatarColor),
       shareToken,
       mode: initialMode,

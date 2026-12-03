@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { RoomPolicy } from "@unamed/shared";
 import { StudioSidePanel } from "@/components/ui/sheet";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useCollabStore } from "@/stores/collabStore";
 
@@ -271,16 +272,27 @@ export function CollabDrawer({
 
                     {!isGrouped && (
                       <div className="mb-0.5 flex items-center gap-2">
-                        <span
-                          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
-                          style={{ backgroundColor: msg.color }}
-                        >
-                          {(mine ? "Y" : msg.name).charAt(0).toUpperCase()}
-                        </span>
-                        <span className="text-xs font-semibold text-[var(--text-primary)]">
-                          {mine ? "You" : msg.name}
-                        </span>
-                        <span className="text-[10px] tabular-nums text-[var(--text-muted)]">
+                        <UserAvatar
+                          name={mine ? "You" : msg.name}
+                          color={msg.color}
+                          avatarUrl={
+                            msg.avatarUrl ??
+                            collaborators.find((c) => c.clientId === msg.senderClientId)?.avatarUrl
+                          }
+                          size="xs"
+                          className="h-[22px] w-[22px]"
+                        />
+                        <div className="flex min-w-0 items-baseline gap-1.5">
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {mine ? "You" : msg.name}
+                          </span>
+                          {msg.username && (
+                            <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                              @{msg.username}
+                            </span>
+                          )}
+                        </div>
+                        <span className="ml-auto text-[10px] tabular-nums text-[var(--text-muted)]">
                           {timeLabel}
                         </span>
                       </div>
@@ -545,21 +557,27 @@ export function CollabDrawer({
                     className="flex items-center justify-between gap-2 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div
-                        className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white ${
+                      <UserAvatar
+                        name={c.name}
+                        color={c.color}
+                        avatarUrl={c.avatarUrl}
+                        size="sm"
+                        className={
                           c.isSpeaking
                             ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-[var(--bg-surface)]"
                             : ""
-                        }`}
-                        style={{ backgroundColor: c.color }}
-                      >
-                        {c.name.charAt(0).toUpperCase()}
-                      </div>
+                        }
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                             {c.name} {isSelf ? "(You)" : ""}
                           </p>
+                          {c.username && (
+                            <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                              @{c.username}
+                            </span>
+                          )}
                           {c.role === "host" && (
                             <Crown className="h-3 w-3 shrink-0 text-amber-500" />
                           )}

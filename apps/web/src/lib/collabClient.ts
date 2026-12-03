@@ -26,6 +26,8 @@ export interface CollabClientOptions {
   boardId: string;
   userId: string;
   name: string;
+  username?: string | null;
+  avatarUrl?: string | null;
   color: string;
   shareToken?: string | null;
   mode?: "view" | "edit" | null;
@@ -63,6 +65,12 @@ export class CollabClient {
       name: this.options.name,
       color: this.options.color,
     });
+    if (this.options.username) {
+      qs.set("username", this.options.username);
+    }
+    if (this.options.avatarUrl) {
+      qs.set("avatarUrl", this.options.avatarUrl);
+    }
     if (this.options.shareToken) {
       qs.set("token", this.options.shareToken);
     }

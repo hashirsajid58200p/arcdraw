@@ -1,10 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Moon, Sun } from "lucide-react";
 import { BrandLogo } from "@/components/brand";
+import { openProfileOnboardingModal } from "@/components/profile/ProfileOnboardingModal";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+import {
+  PROFILE_UPDATED_EVENT,
+  getLocalProfile,
+  type LocalUserProfile,
+} from "@/lib/localProfile";
 
 export interface LandingNavbarProps {
   theme: "light" | "dark";
@@ -12,6 +19,14 @@ export interface LandingNavbarProps {
 }
 
 export function LandingNavbar({ theme, onToggleTheme }: LandingNavbarProps) {
+  const [profile, setProfile] = useState<LocalUserProfile | null>(null);
+
+  useEffect(() => {
+    setProfile(getLocalProfile());
+    const sync = () => setProfile(getLocalProfile());
+    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
+  }, []);
   return (
     <header className="sticky top-0 z-40 h-[68px] border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
       <div className="mx-auto grid h-full max-w-6xl grid-cols-2 items-center px-6 md:grid-cols-[1fr_auto_1fr] lg:px-8">
@@ -44,6 +59,26 @@ export function LandingNavbar({ theme, onToggleTheme }: LandingNavbarProps) {
         </nav>
 
         <div className="flex items-center gap-2.5 justify-self-end">
+          {profile && (
+            <button
+              type="button"
+              onClick={() => openProfileOnboardingModal("profile")}
+              title="Edit local profile & BYOK AI settings"
+              data-testid="navbar-profile-btn"
+              className="t-interactive hidden h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-1.5 pr-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)] sm:inline-flex"
+            >
+              <UserAvatar
+                name={profile.name || profile.username}
+                color={profile.avatarColor}
+                avatarUrl={profile.avatarUrl}
+                size="xs"
+              />
+              <span className="max-w-[110px] truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                @{profile.username}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}

@@ -1,13 +1,13 @@
 "use client";
 
 import React from "react";
+import { Server } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type AiProviderKind = "arcdraw" | "auto" | "openai" | "anthropic" | "gemini";
+export type AiProviderKind = string;
 
 /**
- * Brand-owned Arcdraw AI geometric node mark (default) plus authentic provider emblems
- * for multi-provider switching inside AI settings/drawer (zero glitter sparkles).
+ * Brand-owned Arcdraw AI geometric node mark plus provider emblems for BYOK selection.
  */
 export function AiProviderIcon({
   provider = "arcdraw",
@@ -16,69 +16,124 @@ export function AiProviderIcon({
   provider?: AiProviderKind;
   className?: string;
 }) {
-  if (provider === "openai") {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        className={cn("h-4 w-4", className)}
-      >
-        <path d="M12 2.5a4.5 4.5 0 0 1 3.9 2.25l3.6 6.24a4.5 4.5 0 0 1-1.65 6.14l-3.9 2.25A4.5 4.5 0 0 1 8.1 19.2l-3.6-6.24a4.5 4.5 0 0 1 1.65-6.14L10.05 4.6A4.5 4.5 0 0 1 12 2.5Z" />
-        <circle cx="12" cy="12" r="2.75" />
-      </svg>
-    );
+  switch (provider) {
+    case "groq":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M12.036 2c-3.853-.035-7 3-7.036 6.781-.035 3.782 3.055 6.872 6.908 6.907h2.42v-2.566h-2.292c-2.407.028-4.38-1.866-4.408-4.23-.029-2.362 1.901-4.298 4.308-4.326h.1c2.407 0 4.358 1.915 4.365 4.278v6.305c0 2.342-1.944 4.25-4.323 4.279a4.375 4.375 0 01-3.033-1.252l-1.851 1.818A7 7 0 0012.029 22h.092c3.803-.056 6.858-3.083 6.879-6.816v-6.5C18.907 4.963 15.817 2 12.036 2z" />
+        </svg>
+      );
+    case "openai":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z" />
+        </svg>
+      );
+    case "gemini":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" />
+        </svg>
+      );
+    case "anthropic":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M13.827 3.52h3.603L24 20h-3.603l-6.57-16.48zm-7.258 0h3.767L16.906 20h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm4.132 9.959L8.453 7.687 6.205 13.48H10.7z" />
+        </svg>
+      );
+    case "xai":
+    case "grok":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
+        </svg>
+      );
+    case "deepseek":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588z" />
+        </svg>
+      );
+    case "mistral":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path clipRule="evenodd" d="M3.428 3.4h3.429v3.428h3.429v3.429h-.002 3.431V6.828h3.427V3.4h3.43v13.714H24v3.429H13.714v-3.428h-3.428v-3.429h-3.43v3.428h3.43v3.429H0v-3.429h3.428V3.4zm10.286 13.715h3.428v-3.429h-3.427v3.429z" />
+        </svg>
+      );
+    case "perplexity":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0z" />
+        </svg>
+      );
+    case "qwen":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z" />
+        </svg>
+      );
+    case "openrouter":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M18.654 3.87a5.087 5.087 0 110 10.174L23.7 19.09c.64.641.187 1.737-.72 1.737H8.48a8.479 8.479 0 010-16.958h10.175zM8.479 7.26a5.087 5.087 0 100 10.176 5.087 5.087 0 000-10.175z" />
+        </svg>
+      );
+    case "ollama":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M12 10.2c2.5 0 4.5 1.4 4.5 3.3 0 2-1.9 3.4-4.5 3.4s-4.5-1.4-4.5-3.4c0-1.9 2-3.3 4.5-3.3ZM8.4 3.4c.8 0 1.5.9 1.8 2.2.6-.2 1.2-.3 1.8-.3s1.2.1 1.8.3c.3-1.3 1-2.2 1.8-2.2 1.1 0 1.8 1.5 1.6 3.5 1.3 1 2 2.4 2 4.1 0 1-.3 2-.9 2.9.6 1.2.8 2.4.5 3.7a1 1 0 0 1-1.9-.4c.2-.9 0-1.8-.5-2.7-.4.4-.9.7-1.5 1 .7.9 1 2 .9 3.2h-1.8c.1-.9-.1-1.8-.6-2.5-.8.2-1.6.3-2.5.3-.9 0-1.7-.1-2.5-.3-.5.7-.7 1.6-.6 2.5H6.2c-.1-1.2.2-2.3.9-3.2-.6-.3-1.1-.6-1.5-1-.5.9-.7 1.8-.5 2.7a1 1 0 1 1-1.9.4c-.3-1.3-.1-2.5.5-3.7A5.1 5.1 0 0 1 2.8 11c0-1.7.7-3.1 2-4.1-.2-2 .5-3.5 1.6-3.5Z" />
+        </svg>
+      );
+    case "cohere":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M12.2 3C7.4 3 4 6.2 4 10.2c0 2.5 1.4 4.7 3.7 5.8 1.5.7 3.2.5 4.5-.5.8-.6 1.8-.9 2.8-.9 2.7 0 5-2 5-4.8C20 5.9 16.7 3 12.2 3zm-1.1 9.5a2.4 2.4 0 110-4.8 2.4 2.4 0 010 4.8zm6.4 4.1c-2.2 0-4.2 1.1-5.1 2.9-.4.7.1 1.5.9 1.5h6.1c1.5 0 2.6-1.1 2.6-2.5 0-1.1-.9-1.9-2-1.9h-2.5z" />
+        </svg>
+      );
+    case "together":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <circle cx="8.5" cy="8.5" r="4.5" />
+          <circle cx="15.5" cy="8.5" r="4.5" fillOpacity="0.65" />
+          <circle cx="12" cy="15.5" r="4.5" fillOpacity="0.85" />
+        </svg>
+      );
+    case "cerebras":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M12 2a10 10 0 107.07 17.07l-2.12-2.12A7 7 0 1112 5a6.97 6.97 0 014.95 2.05l2.12-2.12A9.96 9.96 0 0012 2zm0 5.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zm0 2.5a2 2 0 110 4 2 2 0 010-4z" />
+        </svg>
+      );
+    case "fireworks":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M12 2l1.6 5.4L19 6l-3.8 4.2L21 12l-5.8 1.8L19 18l-5.4-1.4L12 22l-1.6-5.4L5 18l3.8-4.2L3 12l5.8-1.8L5 6l5.4 1.4L12 2z" />
+        </svg>
+      );
+    case "sambanova":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path d="M15.8 3.5H8.5C5.5 3.5 3.5 5.4 3.5 8c0 2.3 1.7 3.8 4.8 4.4l4.2.8c1.6.3 2.5.9 2.5 1.9 0 1.2-1.1 2-2.9 2H5.2v3.4h7.1c3.5 0 5.8-1.9 5.8-4.8 0-2.4-1.7-4-4.9-4.6l-4.2-.8c-1.5-.3-2.3-.9-2.3-1.8 0-1 .9-1.6 2.5-1.6h6.6V3.5z" />
+        </svg>
+      );
+    case "custom":
+      return <Server aria-hidden="true" className={cn("h-4 w-4", className)} />;
+    case "arcdraw":
+    default:
+      return (
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn("h-4 w-4", className)}>
+          <path
+            d="M12 4.5 5.5 16.5M12 4.5l6.5 12M7.5 16.5h9"
+            stroke="#EB9B16"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="4.5" r="2.2" fill="#EB9B16" />
+          <circle cx="5.5" cy="16.5" r="2.2" fill="#0D9488" />
+          <circle cx="18.5" cy="16.5" r="2.2" fill="#EB9B16" />
+          <circle cx="12" cy="12" r="1.4" fill="currentColor" opacity="0.85" />
+        </svg>
+      );
   }
-
-  if (provider === "anthropic") {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="currentColor"
-        aria-hidden="true"
-        className={cn("h-4 w-4", className)}
-      >
-        <path d="M14.3 4h2.5L22 20h-2.6l-1.1-3.4H14l-1.1 3.4h-2.5L14.3 4Zm.2 10.3h3l-1.5-4.7-1.5 4.7ZM7.5 4H10l4.8 16h-2.5l-1-3.4H6.2L5.1 20H2.6L7.5 4Zm-.6 10.3h3.6L8.7 8.4l-1.8 5.9Z" />
-      </svg>
-    );
-  }
-
-  if (provider === "gemini") {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn("h-4 w-4", className)}>
-        <defs>
-          <linearGradient id="arcdraw-gemini-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#4285F4" />
-            <stop offset="55%" stopColor="#8B5CF6" />
-            <stop offset="100%" stopColor="#EB9B16" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M12 2C12.4 7.3 16.7 11.6 22 12C16.7 12.4 12.4 16.7 12 22C11.6 16.7 7.3 12.4 2 12C7.3 11.6 11.6 7.3 12 2Z"
-          fill="url(#arcdraw-gemini-grad)"
-        />
-      </svg>
-    );
-  }
-
-  // Arcdraw AI native emblem: architectural 3-node circuit diamond in Marigold Amber
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn("h-4 w-4", className)}>
-      <path
-        d="M12 4.5 5.5 16.5M12 4.5l6.5 12M7.5 16.5h9"
-        stroke="#EB9B16"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="4.5" r="2.2" fill="#EB9B16" />
-      <circle cx="5.5" cy="16.5" r="2.2" fill="#0D9488" />
-      <circle cx="18.5" cy="16.5" r="2.2" fill="#EB9B16" />
-      <circle cx="12" cy="12" r="1.4" fill="currentColor" opacity="0.85" />
-    </svg>
-  );
 }

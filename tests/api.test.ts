@@ -166,86 +166,55 @@ describe("Hono API Worker & 30-day JWT auth checks", () => {
     expect(wsPatch.status).toBe(401);
   });
 
-  it("reports multi-provider flags on GET /api/ai/providers and returns 503 for unconfigured provider", async () => {
-    const userRow = [
-      "user-123",
-      "builder@arcdraw.app",
-      "Builder",
-      "#EB9B16",
-      0,
-      null,
-      1,
-      null,
-      null,
-      "2026-01-01T00:00:00.000Z",
-    ];
-    const env = createMockEnv({
-      DB: {
-        prepare: () => ({
-          first: async () => ({ 1: 1 }),
-          all: async () => ({ results: [], success: true, meta: {} }),
-          raw: async () => [userRow],
-          run: async () => ({ results: [], success: true, meta: {} }),
-          bind: () => ({
-            first: async () => ({
-              id: "user-123",
-              email: "builder@arcdraw.app",
-              name: "Builder",
-              avatar_color: "#EB9B16",
-              is_dummy: 0,
-              password_hash: null,
-              email_verified: 1,
-              oauth_provider: null,
-              oauth_subject: null,
-              created_at: "2026-01-01T00:00:00.000Z",
-            }),
-            all: async () => ({ results: [], success: true, meta: {} }),
-            raw: async () => [userRow],
-            run: async () => ({ results: [], success: true, meta: {} }),
-          }),
-        }),
-      },
-    });
-    const unauth = await app.request("/api/ai/providers", {}, env as never);
-    expect(unauth.status).toBe(401);
-
-    const { token } = await signJwt(
-      { sub: "user-123", jti: "jti-ai-test", email: "builder@arcdraw.app", name: "Builder" },
-      env.AUTH_SECRET,
-    );
-
-    const provRes = await app.request(
-      "/api/ai/providers",
-      { headers: { Authorization: `Bearer ${token}` } },
-      env as never,
-    );
+  it("enforces BYOK-only AI configuration and blocks SSRF on /api/ai/proxy", async () => {
+    const env = createMockEnv();
+    const provRes = await app.request("/api/ai/providers", {}, env as never);
     expect(provRes.status).toBe(200);
     const provBody = (await provRes.json()) as {
+      byokOnly: boolean;
       providers: { auto: boolean; openai: boolean; anthropic: boolean; gemini: boolean };
     };
-    expect(typeof provBody.providers.auto).toBe("boolean");
+    expect(provBody.byokOnly).toBe(true);
+    expect(provBody.providers.auto).toBe(false);
     expect(provBody.providers.openai).toBe(false);
     expect(provBody.providers.anthropic).toBe(false);
+    expect(provBody.providers.gemini).toBe(false);
 
-    const missingKeyRes = await app.request(
+    const diagramRes = await app.request(
       "/api/ai/diagram",
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: "Authentication microservice flow",
           mode: "flowchart",
-          provider: "openai",
+          provider: "gemini",
         }),
       },
       env as never,
     );
-    expect(missingKeyRes.status).toBe(503);
-    const errBody = (await missingKeyRes.json()) as { error: string; message: string };
-    expect(errBody.error).toBe("AI_NOT_CONFIGURED");
-    expect(errBody.message.toLowerCase()).not.toContain("gemini");
+    expect(diagramRes.status).toBe(403);
+    const errBody = (await diagramRes.json()) as { error: string; message: string };
+    expect(errBody.error).toBe("BYOK_CLIENT_REQUIRED");
+
+    const ssrfRes = await app.request(
+      "/api/ai/proxy",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: "http://127.0.0.1:8787/api/health",
+          method: "GET",
+          allowCustomHost: true,
+        }),
+      },
+      env as never,
+    );
+    expect(ssrfRes.status).toBe(403);
+
+    const checkInvalid = await app.request("/api/profiles/check?username=guest_12", {}, env as never);
+    expect(checkInvalid.status).toBe(200);
+    const checkBody = (await checkInvalid.json()) as { available: boolean };
+    expect(checkBody.available).toBe(false);
   });
 });

@@ -21,6 +21,8 @@ import { LandingMiniCanvas } from "@/components/landing/LandingMiniCanvas";
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
 import { TopographyBackdrop } from "@/components/landing/TopographyBackdrop";
 import { StudioSections } from "@/components/landing/StudioSections";
+import { AnimatedStudioCursor, type CursorWaypoint } from "@/components/landing/AnimatedStudioCursor";
+import { StudioWindowPlate } from "@/components/landing/StudioWindowPlate";
 import { exportSceneToSvgString } from "@/engine";
 import { BOARD_TEMPLATES, type TemplateCategory } from "@/lib/templatesCatalog";
 import { useUiStore } from "@/stores/uiStore";
@@ -52,6 +54,12 @@ const TEMPLATE_TABS: readonly TemplateFilter[] = [
   "Design",
   "Product",
   "Brainstorm",
+];
+
+const CTA_CURSOR_WAYPOINTS: readonly CursorWaypoint[] = [
+  { xPct: 33, yPct: 68, pressed: true },
+  { xPct: 52, yPct: 66, pressed: false },
+  { xPct: 70, yPct: 69, pressed: true },
 ];
 
 export default function LandingPage() {
@@ -241,14 +249,14 @@ export default function LandingPage() {
                 <Link
                   key={tpl.id}
                   href={`/board?id=sandbox&template=${encodeURIComponent(tpl.id)}`}
-                  className="t-interactive group flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-all hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-island)]"
+                  className="t-interactive group flex flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)]/70 bg-[var(--bg-surface)] transition-all hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-island)]"
                 >
                   {/* Mini window chrome */}
-                  <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2">
+                  <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
                     <div className="flex items-center gap-1.5" aria-hidden="true">
-                      <span className="h-2 w-2 rounded-full bg-[#FF5F57]/85" />
-                      <span className="h-2 w-2 rounded-full bg-[#FEBC2E]/85" />
-                      <span className="h-2 w-2 rounded-full bg-[#28C840]/85" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57] ring-1 ring-black/10" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E] ring-1 ring-black/10" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#28C840] ring-1 ring-black/10" />
                     </div>
                     <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
                       {tpl.category}
@@ -272,6 +280,19 @@ export default function LandingPage() {
                       alt={tpl.title}
                       className="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                     />
+                    <span className="pointer-events-none absolute right-6 top-6 inline-flex items-center gap-1 opacity-0 transition-all duration-300 group-hover:translate-x-1 group-hover:translate-y-1 group-hover:opacity-100">
+                      <svg width="13" height="16" viewBox="0 0 16 20" fill="none" aria-hidden="true">
+                        <path
+                          d="M0 0L14 10L7 12L4 18L0 0Z"
+                          fill="#D97706"
+                          stroke="#FFFFFF"
+                          strokeWidth="1.2"
+                        />
+                      </svg>
+                      <span className="rounded-md bg-[#D97706] px-1.5 py-0.5 text-[9px] font-semibold text-white shadow-xs">
+                        Use kit
+                      </span>
+                    </span>
                     <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[10px] font-semibold text-[var(--accent-foreground)] opacity-0 shadow-xs transition-opacity group-hover:opacity-100">
                       Open template
                       <ArrowUpRight className="h-3 w-3" />
@@ -334,103 +355,93 @@ export default function LandingPage() {
               </div>
 
               <div className="lg:col-span-7">
-                <div
-                  className={`overflow-hidden rounded-3xl border p-4 shadow-[var(--shadow-island)] backdrop-blur-md sm:p-5 ${
-                    theme === "dark"
-                      ? "border-[var(--border-subtle)] bg-[radial-gradient(ellipse_at_top,#16161a_0%,#09090b_75%)]"
-                      : "border-zinc-200/90 bg-[radial-gradient(ellipse_85%_60%_at_50%_0%,rgba(235,155,22,0.08)_0%,rgba(255,255,255,0.94)_62%,#FFFFFF_100%)]"
-                  }`}
-                >
-                  <div className="overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] shadow-[0_20px_48px_-14px_rgba(9,9,11,0.16)] dark:shadow-[0_20px_48px_-14px_rgba(0,0,0,0.8)]">
-                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs">
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1.5" aria-hidden="true">
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57] ring-1 ring-black/10" />
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E] ring-1 ring-black/10" />
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#28C840] ring-1 ring-black/10" />
-                        </div>
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          New Scratchpad
-                        </span>
-                      </div>
-
-                      <Link
-                        href="/board?id=sandbox"
-                        className="t-interactive inline-flex h-6 items-center gap-1 rounded-md bg-[var(--accent)] px-2 text-[10px] font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
-                      >
-                        <Radio className="h-2.5 w-2.5" />
-                        Go live
-                      </Link>
-                    </div>
-
-                    <div
-                      style={{
-                        backgroundImage:
-                          theme === "dark"
-                            ? "radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)"
-                            : "radial-gradient(rgba(9,9,11,0.11) 1px, transparent 1px)",
-                        backgroundSize: "18px 18px",
-                      }}
-                      className="relative flex min-h-[210px] items-center justify-center px-6 py-8"
+                <StudioWindowPlate
+                  theme={theme}
+                  title="New Scratchpad"
+                  headerRight={
+                    <Link
+                      href="/board?id=sandbox"
+                      className="t-interactive inline-flex h-6 items-center gap-1 rounded-md bg-[var(--accent)] px-2 text-[10px] font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
                     >
-                      {/* Mini left tool rail */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute left-3 top-1/2 hidden -translate-y-1/2 flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 p-1 shadow-xs sm:flex"
-                      >
-                        {[MousePointer2, Square, Diamond, Circle, ArrowUpRight, Pencil, StickyNote].map(
-                          (Icon, idx) => (
-                            <span
-                              key={idx}
-                              className={`flex h-6 w-6 items-center justify-center rounded-md ${
-                                idx === 0
-                                  ? "bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
-                                  : "text-[var(--text-muted)]"
-                              }`}
-                            >
-                              <Icon className="h-3 w-3" />
-                            </span>
-                          ),
-                        )}
-                      </div>
-
-                      {/* Quick-start interactive launchpad */}
-                      <div className="flex flex-col items-center gap-3 text-center">
-                        <p className="text-xs font-semibold text-[var(--text-primary)]">
-                          Jump right in
-                        </p>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
-                          <Link
-                            href="/board?id=sandbox"
-                            className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg-active-tool)] px-3.5 py-2 text-xs font-semibold text-[var(--text-accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
+                      <Radio className="h-2.5 w-2.5" />
+                      Go live
+                    </Link>
+                  }
+                >
+                  <div
+                    style={{
+                      backgroundImage:
+                        theme === "dark"
+                          ? "radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)"
+                          : "radial-gradient(rgba(9,9,11,0.11) 1px, transparent 1px)",
+                      backgroundSize: "18px 18px",
+                    }}
+                    className="relative flex min-h-[225px] items-center justify-center overflow-hidden bg-[var(--bg-canvas)] px-6 py-8"
+                  >
+                    {/* Mini left tool rail */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute left-3 top-1/2 hidden -translate-y-1/2 flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 p-1 shadow-xs sm:flex"
+                    >
+                      {[MousePointer2, Square, Diamond, Circle, ArrowUpRight, Pencil, StickyNote].map(
+                        (Icon, idx) => (
+                          <span
+                            key={idx}
+                            className={`flex h-6 w-6 items-center justify-center rounded-md ${
+                              idx === 0
+                                ? "bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
+                                : "text-[var(--text-muted)]"
+                            }`}
                           >
-                            Blank Canvas
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Link>
-                          <Link
-                            href="/board?id=sandbox&template=tpl-product-strategy-mindmap"
-                            className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)]"
-                          >
-                            Mindmap
-                          </Link>
-                          <Link
-                            href="/board?id=sandbox&template=tpl-saas-wireframe-kit"
-                            className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)]"
-                          >
-                            Wireframe
-                          </Link>
-                        </div>
-                      </div>
-
-                      <span
-                        title="Saving locally in browser"
-                        className="absolute bottom-3 right-3 inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95"
-                      >
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/25" />
-                      </span>
+                            <Icon className="h-3 w-3" />
+                          </span>
+                        ),
+                      )}
                     </div>
+
+                    {/* Quick-start interactive launchpad */}
+                    <div className="flex flex-col items-center gap-3 text-center">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
+                        Jump right in
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <Link
+                          href="/board?id=sandbox"
+                          className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg-active-tool)] px-3.5 py-2 text-xs font-semibold text-[var(--text-accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
+                        >
+                          Blank Canvas
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                        <Link
+                          href="/board?id=sandbox&template=tpl-product-strategy-mindmap"
+                          className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)]"
+                        >
+                          Mindmap
+                        </Link>
+                        <Link
+                          href="/board?id=sandbox&template=tpl-saas-wireframe-kit"
+                          className="t-interactive inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-muted)]"
+                        >
+                          Wireframe
+                        </Link>
+                      </div>
+                    </div>
+
+                    <AnimatedStudioCursor
+                      name="Noah · @noah"
+                      color="#0D9488"
+                      waypoints={CTA_CURSOR_WAYPOINTS}
+                      intervalMs={2100}
+                    />
+
+                    <span
+                      title="Saving locally in browser"
+                      className="absolute bottom-3 right-3 inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95"
+                    >
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/25" />
+                    </span>
                   </div>
-                </div>
+                </StudioWindowPlate>
               </div>
             </div>
           </div>

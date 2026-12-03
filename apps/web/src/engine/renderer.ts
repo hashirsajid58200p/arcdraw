@@ -487,16 +487,22 @@ export function renderInteractiveOverlay(
       ctx.closePath();
       ctx.fill();
 
-      // Name badge pill (+ compact live voice indicator when in huddle)
+      // Name badge pill (+ unique @username + compact live voice indicator when in huddle)
+      const cursorLabel =
+        collab.username && !collab.name.toLowerCase().includes(collab.username.toLowerCase())
+          ? `${collab.name} · @${collab.username}`
+          : collab.username
+            ? `@${collab.username}`
+            : collab.name;
       ctx.font = '600 11px "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif';
       const extraBadgeW = collab.inVoice ? 16 : 0;
-      const labelW = ctx.measureText(collab.name).width + 12 + extraBadgeW;
+      const labelW = ctx.measureText(cursorLabel).width + 12 + extraBadgeW;
       traceRoundedRect(ctx, 12, 12, labelW, 20, 6);
       ctx.fillStyle = collab.color;
       ctx.fill();
       ctx.fillStyle = "#FFFFFF";
       ctx.textBaseline = "middle";
-      ctx.fillText(collab.name, 18, 22);
+      ctx.fillText(cursorLabel, 18, 22);
 
       if (collab.inVoice) {
         const bx = 12 + labelW - 13;

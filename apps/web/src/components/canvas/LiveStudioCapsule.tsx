@@ -20,6 +20,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type { CollaboratorPresence, RoomPolicy, RoomRole } from "@unamed/shared";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -129,7 +130,17 @@ export function LiveStudioCapsule({
                                 : "border-[var(--bg-surface)]"
                           }`}
                         >
-                          {c.name.charAt(0).toUpperCase()}
+                          {c.avatarUrl ? (
+                            <UserAvatar
+                              name={c.name}
+                              color={c.color}
+                              avatarUrl={c.avatarUrl}
+                              size="sm"
+                              className="h-full w-full ring-0"
+                            />
+                          ) : (
+                            c.name.charAt(0).toUpperCase()
+                          )}
                           {c.inVoice && (
                             <span
                               className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-[var(--bg-surface)] ${
