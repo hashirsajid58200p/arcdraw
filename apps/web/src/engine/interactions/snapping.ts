@@ -14,7 +14,7 @@ export function computeMoveSnaps(
   rawDx: number,
   rawDy: number,
   zoom: number,
-  options: { gridSnap?: boolean; gridSize?: number } = {},
+  options: { gridSnap?: boolean; gridSize?: number; activePageId?: string } = {},
 ): MoveSnapResult {
   const baseBounds = getCommonBounds(movingElements);
   if (!baseBounds) return { dx: rawDx, dy: rawDy, guides: [] };
@@ -31,7 +31,10 @@ export function computeMoveSnaps(
 
   const threshold = 7 / zoom;
   const movingIds = new Set(movingElements.map((el) => el.id));
-  const candidates = allElements.filter((el) => !el.isDeleted && !movingIds.has(el.id));
+  const pageId = options.activePageId ?? movingElements[0]?.pageId ?? "page-1";
+  const candidates = allElements.filter(
+    (el) => !el.isDeleted && !movingIds.has(el.id) && (el.pageId ?? "page-1") === pageId,
+  );
 
   const movingX = [
     baseBounds.minX + rawDx,

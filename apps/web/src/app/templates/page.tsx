@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, Minus, Plus, RotateCcw, Search } from "lucide-react";
-import { DEFAULT_APP_STATE } from "@unamed/shared";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,20 +14,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { WorkspaceShell } from "@/components/dashboard/WorkspaceShell";
 import { exportSceneToSvgString } from "@/engine";
-import { apiClient } from "@/lib/apiClient";
 import { BOARD_TEMPLATES, type BoardTemplate } from "@/lib/templatesCatalog";
-import { useAuth } from "@/lib/useAuth";
 import { useUiStore } from "@/stores/uiStore";
 
 const CATEGORIES = ["All", "Architecture", "Engineering", "Product", "Brainstorm", "Design"] as const;
 
 export default function TemplatesPage() {
   const router = useRouter();
-  const { session } = useAuth();
   const theme = useUiStore((s) => s.theme);
   const [category, setCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const [creatingId, setCreatingId] = useState<string | null>(null);
+  const [creatingId] = useState<string | null>(null);
   const [previewTpl, setPreviewTpl] = useState<BoardTemplate | null>(null);
   const [previewZoom, setPreviewZoom] = useState<number>(1);
 
@@ -62,40 +58,17 @@ export default function TemplatesPage() {
     return matchesCat && matchesSearch;
   });
 
-  const handleUseTemplate = async (tpl: BoardTemplate) => {
-    // Zero-signup instant isolated live studio room for guests & portfolio reviewers
-    if (!session) {
-      const freshRoom = `live-${crypto.randomUUID().slice(0, 8)}`;
-      router.push(`/board?id=${encodeURIComponent(freshRoom)}&template=${encodeURIComponent(tpl.id)}`);
-      return;
-    }
-    setCreatingId(tpl.id);
-    try {
-      const elements = tpl.buildElements();
-      const res = await apiClient.createBoard({
-        title: tpl.title,
-        initialScene: {
-          schemaVersion: 1,
-          elements,
-          appState: DEFAULT_APP_STATE,
-          files: {},
-        },
-      });
-      router.push(`/board?id=${encodeURIComponent(res.board.id)}`);
-    } catch {
-      router.push(`/board?id=sandbox&template=${encodeURIComponent(tpl.id)}`);
-    } finally {
-      setCreatingId(null);
-    }
+  const handleUseTemplate = (tpl: BoardTemplate) => {
+    router.push(`/board?id=sandbox&template=${encodeURIComponent(tpl.id)}`);
   };
 
   return (
     <WorkspaceShell>
       <header className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-2 lg:h-14 lg:py-0">
         <div className="flex items-center gap-3">
-          <h1 className="text-sm font-semibold">Pro Blueprints Gallery</h1>
+          <h1 className="text-sm font-semibold">Templates</h1>
           <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)]">
-            {filtered.length} blueprints
+            {filtered.length} templates
           </span>
         </div>
 
@@ -173,11 +146,7 @@ export default function TemplatesPage() {
                       data-testid={`use-template-${tpl.id}`}
                       onClick={() => handleUseTemplate(tpl)}
                     >
-                      {creatingId === tpl.id
-                        ? "Creating..."
-                        : session
-                          ? "Use Template"
-                          : "Open in Studio"}
+                      {creatingId === tpl.id ? "Opening..." : "Use template"}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Button>
                     <Button
@@ -264,7 +233,7 @@ export default function TemplatesPage() {
                   <span>{previewTpl.tags.join(" · ")}</span>
                 </div>
                 <Button size="sm" onClick={() => handleUseTemplate(previewTpl)}>
-                  {session ? "Create Editable Board" : "Open Live in Studio"}
+                  Use template
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </div>

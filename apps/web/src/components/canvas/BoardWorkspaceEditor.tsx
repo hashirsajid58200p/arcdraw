@@ -36,8 +36,16 @@ import { apiClient } from "@/lib/apiClient";
 import { CollabClient, type SyncStatus } from "@/lib/collabClient";
 import { VoiceHuddleClient } from "@/lib/voiceHuddleClient";
 import { localDraftCache } from "@/lib/draftCache";
+import { getLocalProfile } from "@/lib/localProfile";
 import { BOARD_TEMPLATES } from "@/lib/templatesCatalog";
-import { useAuth } from "@/lib/useAuth";
+
+function generateUniqueRoomId(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]!);
+  return `live-${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8, 12).join("")}`;
+}
 
 export function BoardWorkspaceEditor({
   boardId,
@@ -50,7 +58,6 @@ export function BoardWorkspaceEditor({
   initialMode?: "view" | "edit" | null;
   templateId?: string | null;
 }) {
-  const { session } = useAuth();
   const readOnly = useCanvasStore((s) => s.readOnly);
   const collaborators = useCollabStore((s) => s.collaborators);
   const localClientId = useCollabStore((s) => s.clientId);
@@ -71,7 +78,9 @@ export function BoardWorkspaceEditor({
   const [resolvedBoardId, setResolvedBoardId] = useState(boardId);
   const [accessLevel, setAccessLevel] = useState<BoardAccessLevel>("private");
   const [boardShareToken, setBoardShareToken] = useState<string | null>(shareToken);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    boardId === "sandbox" || boardId.startsWith("local-") ? "local" : "connecting",
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [mermaidOpen, setMermaidOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -160,12 +169,23 @@ export function BoardWorkspaceEditor({
         const tpl = BOARD_TEMPLATES.find((t) => t.id === templateId);
         if (tpl && !cancelled) {
           const elements = tpl.buildElements();
+          const defaultPages = [{ id: "page-1", name: "Page 1" }];
+          st.setPages(defaultPages);
+          st.setActivePageId("page-1");
           st.setBoardMeta({
             boardId,
             boardTitle: tpl.title,
             readOnly: initialMode === "view",
           });
           st.replaceElementsTransient(elements);
+          if (initialMode !== "view") {
+            void localDraftCache.saveFullDraft(boardId, {
+              elements,
+              pages: defaultPages,
+              activePageId: "page-1",
+              title: tpl.title,
+            });
+          }
           const b = getCommonBounds(elements);
           if (b && typeof window !== "undefined") {
             useViewportStore
@@ -177,27 +197,31 @@ export function BoardWorkspaceEditor({
       }
 
       if (boardId.startsWith("live-")) {
-        const draft = await localDraftCache.loadDraft(boardId);
+        const draft = await localDraftCache.loadFullDraft(boardId);
         if (draft && !cancelled) {
-          st.replaceElementsTransient(draft);
+          if (draft.pages && draft.pages.length > 0) st.setPages(draft.pages);
+          if (draft.activePageId) st.setActivePageId(draft.activePageId);
+          st.replaceElementsTransient(draft.elements);
         }
         st.setBoardMeta({
           boardId,
-          boardTitle: `Live Room · ${boardId.slice(5, 11).toUpperCase()}`,
+          boardTitle: draft?.title || "Untitled Board",
           readOnly: initialMode === "view",
         });
         return;
       }
 
-      const draft = await localDraftCache.loadDraft(boardId);
+      const draft = await localDraftCache.loadFullDraft(boardId);
       if (draft && !cancelled) {
-        st.replaceElementsTransient(draft);
+        if (draft.pages && draft.pages.length > 0) st.setPages(draft.pages);
+        if (draft.activePageId) st.setActivePageId(draft.activePageId);
+        st.replaceElementsTransient(draft.elements);
       }
 
-      if (boardId === "sandbox") {
+      if (boardId === "sandbox" || boardId.startsWith("local-")) {
         st.setBoardMeta({
-          boardId: "sandbox",
-          boardTitle: "Sandbox Canvas",
+          boardId,
+          boardTitle: draft?.title || "Untitled Board",
           readOnly: initialMode === "view",
         });
         return;
@@ -216,13 +240,13 @@ export function BoardWorkspaceEditor({
         if (res.board.scene.pages && res.board.scene.pages.length > 0) {
           st.setPages(res.board.scene.pages);
         }
-        if (!draft || draft.length === 0) {
+        if (!draft || draft.elements.length === 0) {
           st.replaceElementsTransient(res.board.scene.elements ?? []);
         }
       } catch {
         st.setBoardMeta({
           boardId,
-          boardTitle: "Sandbox Canvas",
+          boardTitle: draft?.title || "Untitled Board",
           readOnly: initialMode === "view",
         });
       }
@@ -239,16 +263,24 @@ export function BoardWorkspaceEditor({
 
     useCollabStore.getState().resetRoomState();
 
+    // Keep local boards strictly on-device until the user chooses Go Live
+    if ((resolvedBoardId === "sandbox" || resolvedBoardId.startsWith("local-")) && !shareToken) {
+      setSyncStatus("local");
+      return;
+    }
+
     const guestSuffix = Math.floor(100 + Math.random() * 899);
-    const user = session?.user ?? {
-      id: `guest-${guestSuffix}`,
+    const localProfile = getLocalProfile();
+    const user = {
+      id: localProfile.id,
       name:
-        initialMode === "view"
+        localProfile.name.trim() ||
+        (initialMode === "view"
           ? `Viewer ${guestSuffix}`
           : shareToken || resolvedBoardId.startsWith("live-")
             ? `Guest ${guestSuffix}`
-            : "Studio Host",
-      avatarColor: harmonizeAvatarColor(undefined),
+            : "Host"),
+      avatarColor: harmonizeAvatarColor(localProfile.avatarColor),
     };
 
     const voice = new VoiceHuddleClient(() => collabRef.current, showNotice);
@@ -283,7 +315,7 @@ export function BoardWorkspaceEditor({
       client.disconnect();
       collabRef.current = null;
     };
-  }, [resolvedBoardId, session?.user, shareToken, initialMode, showNotice]);
+  }, [resolvedBoardId, shareToken, initialMode, showNotice]);
 
   const scrollX = useViewportStore((s) => s.scrollX);
   const scrollY = useViewportStore((s) => s.scrollY);
@@ -303,6 +335,7 @@ export function BoardWorkspaceEditor({
         !resolvedBoardId ||
         resolvedBoardId === "pending" ||
         resolvedBoardId === "sandbox" ||
+        resolvedBoardId.startsWith("local-") ||
         resolvedBoardId.startsWith("live-")
       ) {
         return;
@@ -347,26 +380,41 @@ export function BoardWorkspaceEditor({
 
   const handleSceneCommitted = useCallback(
     (nextElements: CanvasElement[]) => {
+      const st = useCanvasStore.getState();
+      if (resolvedBoardId && resolvedBoardId !== "pending" && !st.readOnly) {
+        void localDraftCache.saveFullDraft(resolvedBoardId, {
+          elements: nextElements,
+          pages: st.pages,
+          activePageId: st.activePageId,
+          title: st.boardTitle,
+        });
+      }
       collabRef.current?.sendDelta(nextElements);
       persistThumbnailAndScene(nextElements);
     },
-    [persistThumbnailAndScene],
+    [persistThumbnailAndScene, resolvedBoardId],
   );
 
   const handleStartLiveRoom = useCallback(() => {
-    const roomId = `live-${crypto.randomUUID().slice(0, 8)}`;
+    const roomId = generateUniqueRoomId();
     const st = useCanvasStore.getState();
-    void localDraftCache.saveDraft(roomId, st.elements);
+    const liveTitle = st.boardTitle || "Untitled Board";
+    void localDraftCache.saveFullDraft(roomId, {
+      elements: st.elements,
+      pages: st.pages,
+      activePageId: st.activePageId,
+      title: liveTitle,
+    });
     st.setBoardMeta({
       boardId: roomId,
-      boardTitle: st.boardTitle === "Sandbox Canvas" ? `Live Room · ${roomId.slice(5, 11).toUpperCase()}` : st.boardTitle,
+      boardTitle: liveTitle,
       readOnly: false,
     });
     setResolvedBoardId(roomId);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `/board?id=${encodeURIComponent(roomId)}`);
     }
-    showNotice("Live Studio Room active — share link to collaborate!");
+    showNotice("You’re live — copy a link to invite people.");
     return roomId;
   }, [showNotice]);
 
@@ -411,7 +459,7 @@ export function BoardWorkspaceEditor({
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[var(--bg-canvas)]">
       <InteractiveCanvas
-        currentUserId={session?.user.id ?? "local"}
+        currentUserId={getLocalProfile().id}
         hideSelectionBar={presenting}
         onCursorMove={(x, y, down, chat) =>
           collabRef.current?.sendCursor(x, y, down, useCanvasStore.getState().selectedIds, chat)
@@ -450,6 +498,10 @@ export function BoardWorkspaceEditor({
             {/* Signature Arcdraw Live Collaboration Capsule (Avatars + Voice Huddle + Room Chat + Lock + Share) */}
             <div>
               <LiveStudioCapsule
+                isLocalOnly={
+                  (resolvedBoardId === "sandbox" || resolvedBoardId.startsWith("local-")) &&
+                  !shareToken
+                }
                 collaborators={collaborators}
                 localClientId={localClientId}
                 localRole={localRole}
@@ -535,15 +587,14 @@ export function BoardWorkspaceEditor({
                 <Lock className="h-3 w-3 shrink-0" />
                 <span>
                   {roomPolicy.locked
-                    ? `Locked by ${roomPolicy.lockedByName ?? "Host"} — Live View Mode`
-                    : "Live View Mode — edits disabled"}
+                    ? `Locked by ${roomPolicy.lockedByName ?? "Host"} — Watch only`
+                    : "Watch only — editing disabled"}
                 </span>
               </div>
             )}
           </div>
 
           <StyleInspector
-            hidden={aiOpen || libraryOpen || versionsOpen || collabOpen}
             onSceneCommitted={handleSceneCommitted}
           />
 
@@ -552,15 +603,28 @@ export function BoardWorkspaceEditor({
             <div className="flex flex-wrap items-center gap-2">
               <PageTabsBar
                 onPagesChanged={(nextPages) => {
+                  const st = useCanvasStore.getState();
+                  if (resolvedBoardId && resolvedBoardId !== "pending" && !st.readOnly) {
+                    void localDraftCache.saveFullDraft(resolvedBoardId, {
+                      elements: st.elements,
+                      pages: nextPages,
+                      activePageId: st.activePageId,
+                      title: st.boardTitle,
+                    });
+                  }
                   collabRef.current?.sendPagesUpdate(nextPages);
-                  persistThumbnailAndScene(useCanvasStore.getState().elements);
+                  persistThumbnailAndScene(st.elements);
                 }}
               />
               <CanvasZoomBar />
             </div>
 
             <div className="pointer-events-auto">
-              <CanvasMinimap onOpenShortcuts={() => setShortcutsOpen(true)} />
+              <CanvasMinimap
+                syncStatus={syncStatus}
+                readOnly={readOnly}
+                onOpenShortcuts={() => setShortcutsOpen(true)}
+              />
             </div>
           </div>
         </>

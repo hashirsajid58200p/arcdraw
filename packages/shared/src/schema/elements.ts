@@ -131,7 +131,7 @@ export const TextElementSchema = BaseElementSchema.extend({
   type: z.literal("text"),
   text: z.string(),
   fontSize: z.number().min(8).max(200).default(18),
-  fontFamily: FontFamilySchema.default("sans"),
+  fontFamily: FontFamilySchema.default("hand"),
   textAlign: TextAlignSchema.default("left"),
   verticalAlign: VerticalAlignSchema.default("top"),
   lineHeight: z.number().min(0.8).max(3).default(1.35),
@@ -170,7 +170,7 @@ export const MindmapNodeElementSchema = BaseElementSchema.extend({
   side: z.enum(["left", "right", "center"]).default("right"),
   collapsed: z.boolean().default(false),
   branchColor: z.string().default("#EB9B16"),
-  fontFamily: FontFamilySchema.default("sans"),
+  fontFamily: FontFamilySchema.default("hand"),
   fontSize: z.number().min(10).max(48).default(15),
 });
 

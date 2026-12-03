@@ -55,7 +55,7 @@ export class VoiceHuddleClient {
     if (this.joined) return true;
     const collab = this.getCollab();
     if (!collab) {
-      this.onNotice?.("Connect to a live room before joining voice.");
+      this.onNotice?.("Start a live room before joining with mic.");
       return false;
     }
 
@@ -73,11 +73,11 @@ export class VoiceHuddleClient {
           });
         } catch {
           listenOnly = true;
-          this.onNotice?.("Microphone unavailable — joined voice in Listen-Only mode.");
+          this.onNotice?.("Mic access unavailable — joined as listening only.");
         }
       } else {
         listenOnly = true;
-        this.onNotice?.("Joined voice huddle in Listen-Only mode.");
+        this.onNotice?.("No microphone found — joined as listening only.");
       }
     }
 
@@ -106,7 +106,7 @@ export class VoiceHuddleClient {
   setMuted(nextMuted: boolean) {
     if (!this.joined) return;
     if (this.listenOnly && !nextMuted) {
-      this.onNotice?.("Listen-Only mode active — grant microphone permission to speak.");
+      this.onNotice?.("Listening only — allow microphone access in browser settings to speak.");
       return;
     }
     this.muted = nextMuted;

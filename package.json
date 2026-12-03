@@ -11,7 +11,7 @@
     "db:generate": "pnpm --filter api db:generate",
     "db:migrate:local": "pnpm --filter api db:migrate:local",
     "db:seed:local": "pnpm --filter api db:seed:local",
-    "deploy": "pnpm build && pnpm --filter api deploy"
+    "deploy": "pnpm build && pnpm --filter api run deploy"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Eye, Globe, Headphones, Lock, Pencil, Radio, RefreshCw } from "lucide-react";
+import { Check, Copy, Eye, Globe, Lock, Radio, RefreshCw } from "lucide-react";
 import type { BoardAccessLevel } from "@unamed/shared";
 import {
   Dialog,
@@ -33,7 +33,8 @@ export function ShareDialog({
   const [accessLevel, setAccessLevel] = useState<BoardAccessLevel>(initialAccessLevel);
   const [shareToken, setShareToken] = useState<string | null>(initialShareToken);
   const [saving, setSaving] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [watchOnlyLink, setWatchOnlyLink] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeLiveRoomId, setActiveLiveRoomId] = useState<string | null>(
     boardId.startsWith("live-") ? boardId : null,
@@ -47,16 +48,20 @@ export function ShareDialog({
   useEffect(() => {
     if (boardId.startsWith("live-")) {
       setActiveLiveRoomId(boardId);
+    } else if (boardId === "sandbox" || boardId.startsWith("local-")) {
+      setActiveLiveRoomId(null);
     }
   }, [boardId]);
 
-  const isLocalOrLive = boardId === "sandbox" || boardId.startsWith("live-");
+  const isLocalOrLive =
+    boardId === "sandbox" || boardId.startsWith("local-") || boardId.startsWith("live-");
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const shareUrl = shareToken && origin ? `${origin}/share?token=${shareToken}` : "";
-  const liveEditUrl = activeLiveRoomId && origin ? `${origin}/board?id=${activeLiveRoomId}` : "";
-  const liveViewUrl =
-    activeLiveRoomId && origin ? `${origin}/board?id=${activeLiveRoomId}&mode=view` : "";
+  const liveShareUrl =
+    activeLiveRoomId && origin
+      ? `${origin}/board?id=${activeLiveRoomId}${watchOnlyLink ? "&mode=view" : ""}`
+      : "";
 
   const updateAccess = async (nextLevel: BoardAccessLevel, regenerate = false) => {
     setSaving(true);
@@ -68,18 +73,18 @@ export function ShareDialog({
       onUpdated?.(res.accessLevel, res.shareToken);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Sign in to configure persistent cloud share links.",
+        err instanceof Error ? err.message : "Could not update share settings.",
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleCopy = async (text: string, key: string) => {
+  const handleCopy = async (text: string) => {
     if (!text) return;
     await navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1800);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   };
 
   const handleStartLive = () => {
@@ -92,109 +97,91 @@ export function ShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Live Share &amp; Permissions</DialogTitle>
+          <DialogTitle>{isLocalOrLive ? "Go live" : "Share board"}</DialogTitle>
           <DialogDescription>
-            Share real-time view or collaborative edit links with live voice huddle, room chat, and
-            instant lock controls.
+            {isLocalOrLive
+              ? activeLiveRoomId
+                ? "Copy this link to invite people to your board."
+                : "Start a live session and get a shareable link."
+              : "Choose who can open this board."}
           </DialogDescription>
         </DialogHeader>
 
         {isLocalOrLive ? (
-          <div className="mt-3 space-y-3">
+          <div className="mt-2">
             {!activeLiveRoomId ? (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-4">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-active-tool)] text-[var(--text-accent)]">
-                    <Radio className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-xs font-semibold text-[var(--text-primary)]">
-                      Start an Instant Live Studio Room
-                    </p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                      Your current canvas stays intact and goes live immediately. Anyone with the
-                      link sees real-time edits, cursors, room chat, and audio huddle — and you stay
-                      Room Host with instant Lock/Unlock controls.
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  className="mt-3 w-full"
-                  size="sm"
-                  data-testid="start-live-room-btn"
-                  onClick={handleStartLive}
-                >
-                  <Radio className="h-3.5 w-3.5" />
-                  Start Live Collaboration Room
-                </Button>
-              </div>
+              <Button
+                className="h-10 w-full gap-2 text-xs font-semibold"
+                data-testid="start-live-room-btn"
+                onClick={handleStartLive}
+              >
+                <Radio className="h-4 w-4" />
+                Go live
+              </Button>
             ) : (
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                  <Radio className="h-3.5 w-3.5 animate-pulse" />
-                  <span>Live Room Active · Real-time edits, voice &amp; chat enabled</span>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    LIVE
+                  </span>
+                  <span className="text-[11px] tabular-nums opacity-90">
+                    {activeLiveRoomId.replace(/^live-/, "")}
+                  </span>
                 </div>
 
-                {/* Live Edit Link */}
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5">
-                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
-                    <Pencil className="h-3 w-3 text-[var(--text-accent)]" />
-                    Live Edit Link (Co-create together)
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      readOnly
-                      value={liveEditUrl}
-                      data-testid="live-edit-url-input"
-                      className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] text-[var(--text-primary)] outline-none"
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-testid="copy-live-edit-btn"
-                      onClick={() => handleCopy(liveEditUrl, "edit")}
-                    >
-                      {copiedKey === "edit" ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={liveShareUrl}
+                    data-testid="live-edit-url-input"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="h-9 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
+                  />
+                  <Button
+                    size="sm"
+                    className="h-9 min-w-[84px] gap-1.5 font-semibold"
+                    data-testid="copy-live-edit-btn"
+                    onClick={() => handleCopy(liveShareUrl)}
+                  >
+                    {copied ? (
+                      <>
                         <Check className="h-3.5 w-3.5" />
-                      ) : (
+                        Copied
+                      </>
+                    ) : (
+                      <>
                         <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
+                        Copy
+                      </>
+                    )}
+                  </Button>
                 </div>
 
-                {/* Live View-Only Link */}
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-2.5">
-                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
-                    <Eye className="h-3 w-3 text-[var(--text-secondary)]" />
-                    Live View-Only Link (Watch edits &amp; join voice/chat)
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      readOnly
-                      value={liveViewUrl}
-                      data-testid="live-view-url-input"
-                      className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[10px] text-[var(--text-primary)] outline-none"
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={watchOnlyLink}
+                  data-testid="watch-only-link-toggle"
+                  onClick={() => setWatchOnlyLink((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-xs transition-colors hover:border-[var(--border-strong)]"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                    <Eye className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Watch-only link
+                  </span>
+                  <span
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      watchOnlyLink ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                        watchOnlyLink ? "translate-x-4.5" : "translate-x-1"
+                      }`}
                     />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-testid="copy-live-view-btn"
-                      onClick={() => handleCopy(liveViewUrl, "view")}
-                    >
-                      {copiedKey === "view" ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                  <Headphones className="h-3 w-3 shrink-0" />
-                  Use the Lock icon or People tab anytime to promote viewers or lock the canvas.
-                </p>
+                  </span>
+                </button>
               </div>
             )}
           </div>
@@ -206,19 +193,19 @@ export function ShareDialog({
                   {
                     id: "private",
                     title: "Private",
-                    desc: "Only workspace members can open this board. Revokes live share guests immediately.",
+                    desc: "Only you can open this board.",
                     icon: Lock,
                   },
                   {
                     id: "link_view",
-                    title: "Anyone with link can view live",
-                    desc: "Real-time live preview, chat & voice; canvas editing locked server-side.",
+                    title: "Watch link",
+                    desc: "Anyone with the link can watch live.",
                     icon: Eye,
                   },
                   {
                     id: "link_edit",
-                    title: "Anyone with link can edit live",
-                    desc: "Real-time multiplayer editing, voice huddle & chat via share URL.",
+                    title: "Share link",
+                    desc: "Anyone with the link can draw and chat.",
                     icon: Globe,
                   },
                 ] as const
@@ -260,19 +247,15 @@ export function ShareDialog({
                   readOnly
                   value={shareUrl}
                   data-testid="share-link-input"
-                  className="flex-1 bg-transparent font-mono text-[11px] text-[var(--text-primary)] outline-none"
+                  className="flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
                 />
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => handleCopy(shareUrl, "cloud")}
+                  onClick={() => handleCopy(shareUrl)}
                   data-testid="copy-share-btn"
                 >
-                  {copiedKey === "cloud" ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 </Button>
                 <Button
                   size="sm"

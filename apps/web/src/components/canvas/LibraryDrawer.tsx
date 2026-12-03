@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Blocks, Layers, Plus } from "lucide-react";
-import type { CanvasElement, CustomLibraryDto } from "@unamed/shared";
+import { BRAND, type CanvasElement, type CustomLibraryDto } from "@unamed/shared";
 import { Button } from "@/components/ui/button";
 import { StudioSidePanel } from "@/components/ui/sheet";
 import {
@@ -12,10 +12,21 @@ import {
   STARTER_STENCIL_PACKS,
   zoomToFitBounds,
 } from "@/engine";
-import { apiClient } from "@/lib/apiClient";
 import { BOARD_TEMPLATES, type BoardTemplate } from "@/lib/templatesCatalog";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useViewportStore } from "@/stores/viewportStore";
+
+const LOCAL_LIBS_KEY = `${BRAND.storagePrefix}_custom_libraries`;
+
+function loadLocalLibs(): CustomLibraryDto[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_LIBS_KEY);
+    return raw ? (JSON.parse(raw) as CustomLibraryDto[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function LibraryDrawer({
   open,
@@ -34,10 +45,7 @@ export function LibraryDrawer({
 
   useEffect(() => {
     if (!open) return;
-    apiClient
-      .listLibraries()
-      .then((res) => setCustomLibs(res.libraries))
-      .catch(() => {});
+    setCustomLibs(loadLocalLibs());
   }, [open]);
 
   const insertBlueprint = (tpl: BoardTemplate) => {
@@ -76,28 +84,33 @@ export function LibraryDrawer({
     onNotice?.(`Inserted ${pack.name}`);
   };
 
-  const handleSaveSelection = async () => {
+  const handleSaveSelection = () => {
     const st = useCanvasStore.getState();
     const sel = st.elements.filter((el) => !el.isDeleted && st.selectedIds.includes(el.id));
     if (sel.length === 0) return;
 
+    const newLib: CustomLibraryDto = {
+      id: `lib-${crypto.randomUUID().slice(0, 8)}`,
+      userId: "local",
+      name: `Stencil (${sel.length} items)`,
+      items: [
+        {
+          id: `item-${crypto.randomUUID().slice(0, 8)}`,
+          name: `Saved ${new Date().toLocaleTimeString()}`,
+          elements: cloneElementsWithNewIds(sel, 0, 0),
+          created: Date.now(),
+        },
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    const next = [newLib, ...customLibs];
+    setCustomLibs(next);
     try {
-      const res = await apiClient.createLibrary({
-        name: `Stencil (${sel.length} items)`,
-        items: [
-          {
-            id: `item-${crypto.randomUUID().slice(0, 8)}`,
-            name: `Saved ${new Date().toLocaleTimeString()}`,
-            elements: cloneElementsWithNewIds(sel, 0, 0),
-            created: Date.now(),
-          },
-        ],
-      });
-      setCustomLibs((prev) => [res.library, ...prev]);
-      onNotice?.("Saved selection to My Library");
+      window.localStorage.setItem(LOCAL_LIBS_KEY, JSON.stringify(next));
     } catch {
-      onNotice?.("Sign in to save custom libraries");
+      // Ignore storage quota errors
     }
+    onNotice?.("Saved selection to My Library");
   };
 
   return (

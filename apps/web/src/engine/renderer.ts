@@ -275,6 +275,7 @@ export function renderInteractiveOverlay(
   // Selection bounding box + 8 resize handles + rotation handle
   const common = getCommonBounds(selectedElements);
   if (common) {
+    const allLocked = selectedElements.every((el) => el.locked);
     const pad = 4 / viewport.zoom;
     const single = selectedElements.length === 1 ? selectedElements[0]! : null;
     const raw = single ? getElementRawBounds(single) : common;
@@ -293,47 +294,75 @@ export function renderInteractiveOverlay(
     const bw = raw.width + pad * 2;
     const bh = raw.height + pad * 2;
 
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.5 / viewport.zoom;
-    ctx.strokeRect(bx, by, bw, bh);
+    if (allLocked) {
+      // Muted dashed outline + compact padlock indicator for locked selection
+      ctx.strokeStyle = options.theme === "dark" ? "#A1A1AA" : "#71717A";
+      ctx.lineWidth = 1.5 / viewport.zoom;
+      ctx.setLineDash([5 / viewport.zoom, 4 / viewport.zoom]);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.setLineDash([]);
 
-    // 8 resize handles
-    const handleSize = 8 / viewport.zoom;
-    const half = handleSize / 2;
-    const handles: [number, number][] = [
-      [bx, by],
-      [bx + bw / 2, by],
-      [bx + bw, by],
-      [bx + bw, by + bh / 2],
-      [bx + bw, by + bh],
-      [bx + bw / 2, by + bh],
-      [bx, by + bh],
-      [bx, by + bh / 2],
-    ];
+      const badgeSize = 14 / viewport.zoom;
+      const lx = bx + bw - badgeSize / 2;
+      const ly = by - badgeSize / 2;
+      ctx.fillStyle = options.theme === "dark" ? "#18181B" : "#FFFFFF";
+      ctx.fillRect(lx, ly, badgeSize, badgeSize);
+      ctx.strokeRect(lx, ly, badgeSize, badgeSize);
+      // Mini padlock body & shackle
+      const padW = 7 / viewport.zoom;
+      const padH = 5.5 / viewport.zoom;
+      const px = lx + (badgeSize - padW) / 2;
+      const py = ly + badgeSize / 2 - 0.5 / viewport.zoom;
+      ctx.fillStyle = options.theme === "dark" ? "#FAFAFA" : "#18181B";
+      ctx.fillRect(px, py, padW, padH);
+      ctx.beginPath();
+      ctx.arc(lx + badgeSize / 2, py, 2.3 / viewport.zoom, Math.PI, 0);
+      ctx.strokeStyle = options.theme === "dark" ? "#FAFAFA" : "#18181B";
+      ctx.lineWidth = 1.3 / viewport.zoom;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5 / viewport.zoom;
+      ctx.strokeRect(bx, by, bw, bh);
 
-    for (const [hx, hy] of handles) {
+      // 8 resize handles
+      const handleSize = 8 / viewport.zoom;
+      const half = handleSize / 2;
+      const handles: [number, number][] = [
+        [bx, by],
+        [bx + bw / 2, by],
+        [bx + bw, by],
+        [bx + bw, by + bh / 2],
+        [bx + bw, by + bh],
+        [bx + bw / 2, by + bh],
+        [bx, by + bh],
+        [bx, by + bh / 2],
+      ];
+
+      for (const [hx, hy] of handles) {
+        ctx.fillStyle = handleFill;
+        ctx.fillRect(hx - half, hy - half, handleSize, handleSize);
+        ctx.strokeRect(hx - half, hy - half, handleSize, handleSize);
+      }
+
+      // Rotation stem & handle
+      const rotOffset = 22 / viewport.zoom;
+      ctx.beginPath();
+      ctx.moveTo(bx + bw / 2, by);
+      ctx.lineTo(bx + bw / 2, by - rotOffset);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(bx + bw / 2, by - rotOffset, 4.5 / viewport.zoom, 0, Math.PI * 2);
       ctx.fillStyle = handleFill;
-      ctx.fillRect(hx - half, hy - half, handleSize, handleSize);
-      ctx.strokeRect(hx - half, hy - half, handleSize, handleSize);
+      ctx.fill();
+      ctx.stroke();
     }
-
-    // Rotation stem & handle
-    const rotOffset = 22 / viewport.zoom;
-    ctx.beginPath();
-    ctx.moveTo(bx + bw / 2, by);
-    ctx.lineTo(bx + bw / 2, by - rotOffset);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(bx + bw / 2, by - rotOffset, 4.5 / viewport.zoom, 0, Math.PI * 2);
-    ctx.fillStyle = handleFill;
-    ctx.fill();
-    ctx.stroke();
 
     ctx.restore();
 
     // Quick-connector arrow pull handles around a single connectable shape
-    if (single) {
+    if (single && !allLocked) {
       const dots = getQuickConnectorDots(single, viewport.zoom);
       if (dots.length > 0) {
         ctx.save();

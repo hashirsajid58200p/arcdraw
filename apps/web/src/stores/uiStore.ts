@@ -5,9 +5,13 @@ export type AppTheme = "light" | "dark";
 
 export function applyThemeToDocument(theme: AppTheme) {
   if (typeof document !== "undefined") {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.setAttribute("data-theme", theme);
-    document.documentElement.style.colorScheme = theme;
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
+    root.classList.toggle("dark", theme === "dark");
+    root.setAttribute("data-theme", theme);
+    root.style.colorScheme = theme;
+    void root.offsetHeight;
+    root.classList.remove("theme-switching");
   }
 }
 

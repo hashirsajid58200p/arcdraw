@@ -8,14 +8,18 @@ import {
 import {
   alignElements,
   bumpElementVersion,
+  cleanupBindingsAfterDeletion,
   cloneElementsWithNewIds,
   distributeElements,
   groupSelection,
+  moveElements,
   reorderZIndex,
   SceneHistory,
+  syncBoundTextPositions,
   tidyLayout,
   toggleLockSelection,
   ungroupSelection,
+  unlockAllOnPage,
   updateBoundArrows,
   type AlignmentKind,
   type CopiedStyle,
@@ -68,13 +72,16 @@ interface CanvasStoreState {
   updateAppState: (partial: Partial<AppState>) => void;
   undo: () => void;
   redo: () => void;
+  selectAllOnActivePage: () => void;
   deleteSelected: () => void;
+  nudgeSelected: (dx: number, dy: number) => void;
   duplicateSelected: () => void;
   copySelected: () => void;
   pasteCopied: () => void;
   groupSelected: () => void;
   ungroupSelected: () => void;
   toggleLockSelected: () => void;
+  unlockAllOnActivePage: () => void;
   alignSelected: (kind: AlignmentKind) => void;
   distributeSelected: (axis: "horizontal" | "vertical") => void;
   reorderSelectedZIndex: (dir: ZOrderDirection) => void;
@@ -154,49 +161,116 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     if (get().readOnly) return;
     const prev = history.undo(get().elements);
     if (!prev) return;
-    set((s) => ({
-      elements: prev,
-      selectedIds: [],
-      canUndo: history.canUndo(),
-      canRedo: history.canRedo(),
-      revision: s.revision + 1,
-    }));
+    set((s) => {
+      const aliveIds = new Set(
+        prev
+          .filter(
+            (el) =>
+              !el.isDeleted &&
+              (el.pageId ?? "page-1") === s.activePageId &&
+              !(el.type === "text" && el.containerId),
+          )
+          .map((el) => el.id),
+      );
+      return {
+        elements: prev,
+        selectedIds: s.selectedIds.filter((id) => aliveIds.has(id)),
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+        revision: s.revision + 1,
+      };
+    });
   },
 
   redo: () => {
     if (get().readOnly) return;
     const next = history.redo(get().elements);
     if (!next) return;
-    set((s) => ({
-      elements: next,
-      selectedIds: [],
-      canUndo: history.canUndo(),
-      canRedo: history.canRedo(),
-      revision: s.revision + 1,
-    }));
+    set((s) => {
+      const aliveIds = new Set(
+        next
+          .filter(
+            (el) =>
+              !el.isDeleted &&
+              (el.pageId ?? "page-1") === s.activePageId &&
+              !(el.type === "text" && el.containerId),
+          )
+          .map((el) => el.id),
+      );
+      return {
+        elements: next,
+        selectedIds: s.selectedIds.filter((id) => aliveIds.has(id)),
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+        revision: s.revision + 1,
+      };
+    });
+  },
+
+  selectAllOnActivePage: () => {
+    const { elements, activePageId } = get();
+    const ids = elements
+      .filter(
+        (el) =>
+          !el.isDeleted &&
+          !el.locked &&
+          !(el.type === "text" && el.containerId) &&
+          (el.pageId ?? "page-1") === activePageId,
+      )
+      .map((el) => el.id);
+    set({ selectedIds: ids });
   },
 
   deleteSelected: () => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length === 0) return;
     const selSet = new Set(selectedIds);
-    // Cascade delete bound text inside deleted containers
-    const next = elements.map((el) => {
+    const deletedIds = new Set<string>();
+
+    // Cascade delete unlocked bound text inside deleted containers
+    const marked = elements.map((el) => {
+      if (el.isDeleted || el.locked) return el;
       const shouldDelete =
-        selSet.has(el.id) || (el.type === "text" && el.containerId && selSet.has(el.containerId));
-      if (!shouldDelete || el.locked) return el;
-      return {
-        ...el,
-        isDeleted: true,
-        version: el.version + 1,
-        versionNonce: Math.floor(Math.random() * 2_000_000_000),
-        updatedAt: Date.now(),
-      };
+        selSet.has(el.id) || (el.type === "text" && el.containerId != null && selSet.has(el.containerId));
+      if (!shouldDelete) return el;
+      deletedIds.add(el.id);
+      return bumpElementVersion({ ...el, isDeleted: true });
     });
+
+    if (deletedIds.size === 0) return;
+
+    const cleaned = cleanupBindingsAfterDeletion(marked, deletedIds);
     history.push(elements);
     set((s) => ({
-      elements: next,
-      selectedIds: [],
+      elements: cleaned,
+      selectedIds: s.selectedIds.filter((id) => {
+        const el = cleaned.find((item) => item.id === id);
+        return el ? !el.isDeleted && el.locked : false;
+      }),
+      canUndo: history.canUndo(),
+      canRedo: history.canRedo(),
+      revision: s.revision + 1,
+    }));
+  },
+
+  nudgeSelected: (dx, dy) => {
+    const { elements, selectedIds, readOnly } = get();
+    if (readOnly || selectedIds.length === 0 || (dx === 0 && dy === 0)) return;
+    const moveSet = new Set<string>(selectedIds);
+    for (const el of elements) {
+      if (!el.isDeleted && el.type === "text" && el.containerId && moveSet.has(el.containerId)) {
+        moveSet.add(el.id);
+      }
+      if (!el.isDeleted && el.frameId && moveSet.has(el.frameId)) {
+        moveSet.add(el.id);
+      }
+    }
+    const moved = moveElements(elements, moveSet, dx, dy);
+    if (moved === elements || moved.every((el, i) => el === elements[i])) return;
+    const synced = syncBoundTextPositions(updateBoundArrows(moved, moveSet), moveSet);
+    history.push(elements);
+    set((s) => ({
+      elements: synced,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,
@@ -232,9 +306,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   },
 
   pasteCopied: () => {
-    const { copiedElements, elements, readOnly } = get();
+    const { copiedElements, elements, activePageId, readOnly } = get();
     if (readOnly || copiedElements.length === 0) return;
-    const cloned = cloneElementsWithNewIds(copiedElements, 28, 28);
+    const cloned = cloneElementsWithNewIds(copiedElements, 28, 28, activePageId);
     history.push(elements);
     set((s) => ({
       elements: [...elements, ...cloned],
@@ -248,9 +322,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   groupSelected: () => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length < 2) return;
+    const next = groupSelection(elements, selectedIds);
+    if (next === elements) return;
     history.push(elements);
     set((s) => ({
-      elements: groupSelection(elements, selectedIds),
+      elements: next,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,
@@ -260,9 +336,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   ungroupSelected: () => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length === 0) return;
+    const next = ungroupSelection(elements, selectedIds);
+    if (next === elements) return;
     history.push(elements);
     set((s) => ({
-      elements: ungroupSelection(elements, selectedIds),
+      elements: next,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,
@@ -272,9 +350,26 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   toggleLockSelected: () => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length === 0) return;
+    const next = toggleLockSelection(elements, selectedIds);
+    if (next === elements) return;
     history.push(elements);
     set((s) => ({
-      elements: toggleLockSelection(elements, selectedIds),
+      elements: next,
+      canUndo: history.canUndo(),
+      canRedo: history.canRedo(),
+      revision: s.revision + 1,
+    }));
+  },
+
+  unlockAllOnActivePage: () => {
+    const { elements, activePageId, readOnly } = get();
+    if (readOnly) return;
+    const { elements: next, unlockedIds } = unlockAllOnPage(elements, activePageId);
+    if (unlockedIds.length === 0) return;
+    history.push(elements);
+    set((s) => ({
+      elements: next,
+      selectedIds: unlockedIds,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,
@@ -284,8 +379,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   alignSelected: (kind) => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length < 2) return;
+    const nextAligned = alignElements(elements, selectedIds, kind);
+    if (nextAligned === elements) return;
     history.push(elements);
-    const aligned = updateBoundArrows(alignElements(elements, selectedIds, kind), new Set(selectedIds));
+    const moveSet = new Set(selectedIds);
+    const aligned = syncBoundTextPositions(updateBoundArrows(nextAligned, moveSet), moveSet);
     set((s) => ({
       elements: aligned,
       canUndo: history.canUndo(),
@@ -297,11 +395,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   distributeSelected: (axis) => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length < 3) return;
+    const nextDist = distributeElements(elements, selectedIds, axis);
+    if (nextDist === elements) return;
     history.push(elements);
-    const distributed = updateBoundArrows(
-      distributeElements(elements, selectedIds, axis),
-      new Set(selectedIds),
-    );
+    const moveSet = new Set(selectedIds);
+    const distributed = syncBoundTextPositions(updateBoundArrows(nextDist, moveSet), moveSet);
     set((s) => ({
       elements: distributed,
       canUndo: history.canUndo(),
@@ -313,9 +411,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   reorderSelectedZIndex: (dir) => {
     const { elements, selectedIds, readOnly } = get();
     if (readOnly || selectedIds.length === 0) return;
+    const next = reorderZIndex(elements, selectedIds, dir);
+    if (next === elements) return;
     history.push(elements);
     set((s) => ({
-      elements: reorderZIndex(elements, selectedIds, dir),
+      elements: next,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,
@@ -397,16 +497,21 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     if (readOnly || pages.length <= 1) return;
     const remaining = pages.filter((p) => p.id !== pageId);
     const nextActive = activePageId === pageId ? remaining[0]!.id : activePageId;
+    const deletedIds = new Set<string>();
+    const marked = elements.map((el) => {
+      if ((el.pageId ?? "page-1") === pageId && !el.isDeleted) {
+        deletedIds.add(el.id);
+        return bumpElementVersion({ ...el, isDeleted: true });
+      }
+      return el;
+    });
+    const cleaned = cleanupBindingsAfterDeletion(marked, deletedIds);
     history.push(elements);
     set((s) => ({
       pages: remaining,
       activePageId: nextActive,
       selectedIds: [],
-      elements: elements.map((el) =>
-        (el.pageId ?? "page-1") === pageId
-          ? bumpElementVersion({ ...el, isDeleted: true })
-          : el,
-      ),
+      elements: cleaned,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       revision: s.revision + 1,

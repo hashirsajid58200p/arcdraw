@@ -86,7 +86,7 @@ function DynamicIslandStatusInner({
       setSize("compactLong");
     } else if (followingName || notice || voiceJoined || Boolean(activeSpeakerName)) {
       setSize("compactLong");
-    } else if (collaboratorCount > 1 || roomLocked) {
+    } else if (collaboratorCount > 1 || roomLocked || syncStatus === "local" || syncStatus === "offline") {
       setSize("compact");
     } else {
       setSize("default");
@@ -101,6 +101,7 @@ function DynamicIslandStatusInner({
     voiceJoined,
     activeSpeakerName,
     roomLocked,
+    syncStatus,
     setSize,
   ]);
 
@@ -115,6 +116,22 @@ function DynamicIslandStatusInner({
     });
     setTimerPickerOpen(false);
   };
+
+  const hasActiveBanner = Boolean(
+    notice ||
+      spotlightHostName ||
+      timer.status !== "idle" ||
+      timerPickerOpen ||
+      followingName ||
+      voiceJoined ||
+      activeSpeakerName ||
+      collaboratorCount > 1 ||
+      roomLocked,
+  );
+
+  if (!hasActiveBanner) {
+    return null;
+  }
 
   return (
     <div className="relative flex flex-col items-center">
@@ -221,8 +238,8 @@ function DynamicIslandStatusInner({
                 {activeSpeakerName
                   ? `${activeSpeakerName} speaking`
                   : voiceMuted
-                    ? `Muted · ${Math.max(1, voiceCount)} in audio`
-                    : `Voice live · ${Math.max(1, voiceCount)}`}
+                    ? `Mic muted · ${Math.max(1, voiceCount)} in call`
+                    : `Voice active · ${Math.max(1, voiceCount)}`}
               </DynamicTitle>
               {roomLocked && (
                 <span
@@ -247,9 +264,9 @@ function DynamicIslandStatusInner({
                   ? "Syncing..."
                   : syncStatus === "connecting"
                     ? "Connecting..."
-                    : syncStatus === "offline"
-                      ? "Offline — Saved Locally"
-                      : "Saved"}
+                    : syncStatus === "local" || syncStatus === "offline"
+                      ? "Saved on this device"
+                      : "Live · Saved"}
               </DynamicTitle>
               {roomLocked && (
                 <span

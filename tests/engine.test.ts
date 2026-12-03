@@ -15,10 +15,14 @@ import {
   zoomToFitBounds,
 } from "@/engine/viewport";
 import { updateBoundArrows } from "@/engine/interactions/bindings";
+import { cloneElementsWithNewIds } from "@/engine/interactions/clipboard";
+import { computeMoveSnaps } from "@/engine/interactions/snapping";
 import { tidyLayout } from "@/engine/interactions/tidyLayout";
+import { reorderZIndex, toggleLockSelection } from "@/engine/interactions/transforms";
 import { getArrowMidpoint } from "@/engine/shapes/drawLinear";
 import { getStickyVoteBadgeLocalBounds } from "@/engine/shapes/drawSticky";
-import type { ArrowElement, StickyElement } from "@unamed/shared";
+import { useCanvasStore } from "@/stores/canvasStore";
+import type { ArrowElement, StickyElement, TextElement } from "@unamed/shared";
 
 describe("Canvas Engine geometry, viewport, bindings & history", () => {
   it("performs exact world <-> screen transforms and cursor-anchored zoom", () => {
@@ -144,5 +148,125 @@ describe("Canvas Engine geometry, viewport, bindings & history", () => {
     const codeBlock = createElement("code-block", { x: 20, y: 20 });
     expect(codeBlock.type).toBe("code-block");
     expect(hitTestElement(codeBlock, 60, 60, 1)).toBe(true);
+  });
+
+  it("locks, unlocks (including mixed selections & bound text), and deletes cleanly", () => {
+    const st = useCanvasStore.getState();
+    st.resetHistory();
+    st.setBoardMeta({ boardId: "test-lock", boardTitle: "Lock Test", readOnly: false });
+    st.setPages([{ id: "page-1", name: "Page 1" }]);
+    st.setActivePageId("page-1");
+
+    const box = createElement("rectangle", { x: 10, y: 10, width: 120, height: 80, pageId: "page-1" });
+    const label = createElement("text", {
+      x: 10,
+      y: 10,
+      width: 120,
+      height: 80,
+      text: "Hello",
+      pageId: "page-1",
+    }) as TextElement;
+    label.containerId = box.id;
+    box.boundElements = [{ id: label.id, type: "text" }];
+
+    const extra = createElement("ellipse", { x: 220, y: 20, width: 80, height: 80, pageId: "page-1" });
+    const arrow = createElement("arrow", {
+      x: 130,
+      y: 50,
+      points: [
+        [0, 0],
+        [90, 0],
+      ],
+      pageId: "page-1",
+    }) as ArrowElement;
+    arrow.startBinding = { elementId: box.id, focus: 0, gap: 6 };
+    arrow.endBinding = { elementId: extra.id, focus: 0, gap: 6 };
+
+    st.replaceElementsTransient([box, label, extra, arrow]);
+    st.setSelectedIds([box.id]);
+
+    // 1. Lock box -> cascades to bound text
+    st.toggleLockSelected();
+    let cur = useCanvasStore.getState();
+    expect(cur.elements.find((e) => e.id === box.id)?.locked).toBe(true);
+    expect(cur.elements.find((e) => e.id === label.id)?.locked).toBe(true);
+
+    // Deleting while locked must not delete OR create a bogus no-op history step
+    const revBefore = cur.revision;
+    st.deleteSelected();
+    cur = useCanvasStore.getState();
+    expect(cur.elements.find((e) => e.id === box.id)?.isDeleted).toBe(false);
+    expect(cur.revision).toBe(revBefore);
+
+    // 2. Mixed selection (locked box + unlocked extra): toggleLockSelected must unlock ALL
+    st.setSelectedIds([box.id, extra.id]);
+    st.toggleLockSelected();
+    cur = useCanvasStore.getState();
+    expect(cur.elements.find((e) => e.id === box.id)?.locked).toBe(false);
+    expect(cur.elements.find((e) => e.id === label.id)?.locked).toBe(false);
+    expect(cur.elements.find((e) => e.id === extra.id)?.locked).toBe(false);
+
+    // 3. Delete box after unlocking -> cascades to bound text and cleans up arrow startBinding
+    st.setSelectedIds([box.id]);
+    st.deleteSelected();
+    cur = useCanvasStore.getState();
+    expect(cur.elements.find((e) => e.id === box.id)?.isDeleted).toBe(true);
+    expect(cur.elements.find((e) => e.id === label.id)?.isDeleted).toBe(true);
+    const updatedArrow = cur.elements.find((e) => e.id === arrow.id) as ArrowElement;
+    expect(updatedArrow.startBinding).toBeNull();
+    expect(updatedArrow.endBinding?.elementId).toBe(extra.id);
+
+    // Direct helper check: all unlocked -> locks; any locked -> unlocks
+    const lockedPair = toggleLockSelection([box, extra], [box.id, extra.id]);
+    expect(lockedPair.every((e) => e.locked)).toBe(true);
+    const unlockedPair = toggleLockSelection([lockedPair[0]!, extra], [box.id, extra.id]);
+    expect(unlockedPair.every((e) => !e.locked)).toBe(true);
+  });
+
+  it("keeps bound text layered with container on Z-index reorder & isolates pages on paste/snap/selectAll", () => {
+    const r = createElement("rectangle", { x: 0, y: 0, width: 100, height: 60, pageId: "page-1" });
+    const t = createElement("text", { x: 0, y: 0, text: "Label", pageId: "page-1" }) as TextElement;
+    t.containerId = r.id;
+    r.boundElements = [{ id: t.id, type: "text" }];
+    r.groupIds = ["grp-orig"];
+
+    const other = createElement("ellipse", { x: 20, y: 20, width: 80, height: 80, pageId: "page-1" });
+    const front = reorderZIndex([r, other, t], [r.id], "front");
+    const rIdx = front.findIndex((e) => e.id === r.id);
+    const tIdx = front.findIndex((e) => e.id === t.id);
+    expect(rIdx).toBeGreaterThan(0);
+    expect(tIdx).toBeGreaterThan(rIdx);
+
+    // Clone/paste remaps groups, boundElements & targetPageId while unlocking
+    const cloned = cloneElementsWithNewIds([{ ...r, locked: true }, { ...t, locked: true }], 30, 30, "page-2");
+    expect(cloned[0]!.pageId).toBe("page-2");
+    expect(cloned[0]!.locked).toBe(false);
+    expect(cloned[0]!.groupIds[0]).not.toBe("grp-orig");
+    expect(cloned[0]!.boundElements?.[0]?.id).toBe(cloned[1]!.id);
+    expect((cloned[1] as TextElement).containerId).toBe(cloned[0]!.id);
+
+    // Snapping stays isolated to active page
+    const page2El = createElement("rectangle", { x: 5, y: 5, width: 50, height: 50, pageId: "page-2" });
+    const snap = computeMoveSnaps([r], [r, page2El], 4, 4, 1, { activePageId: "page-1" });
+    expect(snap.guides).toHaveLength(0);
+    expect(snap.dx).toBe(4);
+
+    // Select all & nudge respect activePageId and locks
+    const st = useCanvasStore.getState();
+    st.resetHistory();
+    st.setPages([
+      { id: "page-1", name: "Page 1" },
+      { id: "page-2", name: "Page 2" },
+    ]);
+    st.setActivePageId("page-1");
+    const lockedBox = { ...createElement("rectangle", { x: 300, y: 300, pageId: "page-1" }), locked: true };
+    const unlockedBox = createElement("rectangle", { x: 100, y: 100, pageId: "page-1" });
+    st.replaceElementsTransient([lockedBox, unlockedBox, page2El]);
+    st.selectAllOnActivePage();
+    expect(useCanvasStore.getState().selectedIds).toEqual([unlockedBox.id]);
+    st.nudgeSelected(10, -5);
+    const moved = useCanvasStore.getState().elements.find((e) => e.id === unlockedBox.id)!;
+    expect(moved.x).toBe(110);
+    expect(moved.y).toBe(95);
   });
 });

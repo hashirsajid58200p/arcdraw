@@ -306,12 +306,12 @@ export const BOARD_TEMPLATES: BoardTemplate[] = [
   },
   {
     id: "tpl-realtime-webrtc",
-    title: "Real-Time Multiplayer & WebRTC Huddle",
+    title: "Real-Time Multiplayer & Room Voice",
     category: "Architecture",
     complexity: "Enterprise",
-    tags: ["Cloudflare DO", "WebSockets", "WebRTC", "STUN"],
+    tags: ["Cloudflare", "WebSockets", "Audio", "Sync"],
     description:
-      "Arcdraw's own edge collaboration blueprint: Durable Object WebSocket hibernation, version-vector scene reconciliation, persistent room chat, and P2P WebRTC audio mesh.",
+      "Arcdraw's own real-time collaboration blueprint: WebSocket room sync, version-vector reconciliation, room chat, and peer-to-peer room audio.",
     buildElements: () => {
       const fPeers = zoneFrame(20, 40, 230, 380, "Browser Clients");
       const fEdge = zoneFrame(290, 40, 400, 380, "Cloudflare Edge (Free Tier)");
@@ -757,7 +757,7 @@ export const BOARD_TEMPLATES: BoardTemplate[] = [
     buildElements: () => {
       const fObj = zoneFrame(20, 20, 960, 110, "Quarterly Objective: Ship Sub-50ms Collaborative Studio");
       const [kr1, tKr1] = boxWithLabel(45, 58, 280, 54, "KR1: Real-time sync p95 < 50ms", "#ECFDF5");
-      const [kr2, tKr2] = boxWithLabel(360, 58, 280, 54, "KR2: Zero-friction Voice Huddle", "#FEF3C7");
+      const [kr2, tKr2] = boxWithLabel(360, 58, 280, 54, "KR2: Zero-friction Room Voice", "#FEF3C7");
       const [kr3, tKr3] = boxWithLabel(675, 58, 280, 54, "KR3: 12 Pro Blueprint Templates", "#EFF6FF");
 
       const fNow = zoneFrame(20, 160, 300, 355, "In Progress (Sprint 14)");

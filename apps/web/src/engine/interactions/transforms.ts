@@ -13,8 +13,9 @@ export function moveElements(
   dx: number,
   dy: number,
 ): CanvasElement[] {
+  if (dx === 0 && dy === 0) return elements;
   return elements.map((el) => {
-    if (!selectedIds.has(el.id) || el.locked) return el;
+    if (el.isDeleted || !selectedIds.has(el.id) || el.locked) return el;
     return bumpElementVersion({ ...el, x: el.x + dx, y: el.y + dy });
   });
 }
@@ -28,63 +29,141 @@ export function resizeElementsFromSnapshot(
   dy: number,
   options: { preserveAspect?: boolean; fromCenter?: boolean } = {},
 ): CanvasElement[] {
-  let newMinX = initialBounds.minX;
-  let newMinY = initialBounds.minY;
-  let newMaxX = initialBounds.maxX;
-  let newMaxY = initialBounds.maxY;
+  const fromCenter = Boolean(options.fromCenter);
+  const hasH = handle.includes("e") || handle.includes("w");
+  const hasV = handle.includes("n") || handle.includes("s");
 
-  if (handle.includes("w")) {
-    newMinX += dx;
-    if (options.fromCenter) newMaxX -= dx;
-  }
-  if (handle.includes("e")) {
-    newMaxX += dx;
-    if (options.fromCenter) newMinX -= dx;
-  }
-  if (handle.includes("n")) {
-    newMinY += dy;
-    if (options.fromCenter) newMaxY -= dy;
-  }
-  if (handle.includes("s")) {
-    newMaxY += dy;
-    if (options.fromCenter) newMinY -= dy;
+  let anchorX = initialBounds.minX;
+  let anchorY = initialBounds.minY;
+  let movingX = initialBounds.maxX;
+  let movingY = initialBounds.maxY;
+
+  if (fromCenter) {
+    const cx = (initialBounds.minX + initialBounds.maxX) / 2;
+    const cy = (initialBounds.minY + initialBounds.maxY) / 2;
+    const halfW = initialBounds.width / 2;
+    const halfH = initialBounds.height / 2;
+    const signedHalfW = handle.includes("e")
+      ? halfW + dx
+      : handle.includes("w")
+        ? halfW - dx
+        : halfW;
+    const signedHalfH = handle.includes("s")
+      ? halfH + dy
+      : handle.includes("n")
+        ? halfH - dy
+        : halfH;
+    anchorX = cx - signedHalfW;
+    movingX = cx + signedHalfW;
+    anchorY = cy - signedHalfH;
+    movingY = cy + signedHalfH;
+  } else {
+    if (handle.includes("w")) {
+      anchorX = initialBounds.maxX;
+      movingX = initialBounds.minX + dx;
+    } else if (handle.includes("e")) {
+      anchorX = initialBounds.minX;
+      movingX = initialBounds.maxX + dx;
+    }
+
+    if (handle.includes("n")) {
+      anchorY = initialBounds.maxY;
+      movingY = initialBounds.minY + dy;
+    } else if (handle.includes("s")) {
+      anchorY = initialBounds.minY;
+      movingY = initialBounds.maxY + dy;
+    }
   }
 
-  let newW = Math.max(8, newMaxX - newMinX);
-  let newH = Math.max(8, newMaxY - newMinY);
+  let rawSpanX = movingX - anchorX;
+  let rawSpanY = movingY - anchorY;
 
   if (options.preserveAspect && initialBounds.width > 0 && initialBounds.height > 0) {
     const aspect = initialBounds.width / initialBounds.height;
-    if (Math.abs(dx) > Math.abs(dy)) {
-      newH = newW / aspect;
-    } else {
-      newW = newH * aspect;
+    const absX = Math.max(8, Math.abs(rawSpanX));
+    const absY = Math.max(8, Math.abs(rawSpanY));
+    const useX = hasH && (!hasV || absX / aspect >= absY);
+    if (useX) {
+      const targetH = absX / aspect;
+      rawSpanY = (rawSpanY >= 0 ? 1 : -1) * targetH;
+      if (fromCenter) {
+        const cy = (initialBounds.minY + initialBounds.maxY) / 2;
+        anchorY = cy - rawSpanY / 2;
+        movingY = cy + rawSpanY / 2;
+      } else {
+        movingY = anchorY + rawSpanY;
+      }
+    } else if (hasV) {
+      const targetW = absY * aspect;
+      rawSpanX = (rawSpanX >= 0 ? 1 : -1) * targetW;
+      if (fromCenter) {
+        const cx = (initialBounds.minX + initialBounds.maxX) / 2;
+        anchorX = cx - rawSpanX / 2;
+        movingX = cx + rawSpanX / 2;
+      } else {
+        movingX = anchorX + rawSpanX;
+      }
     }
-    if (handle.includes("w")) newMinX = newMaxX - newW;
-    if (handle.includes("n")) newMinY = newMaxY - newH;
   }
 
-  const scaleX = newW / Math.max(1, initialBounds.width);
-  const scaleY = newH / Math.max(1, initialBounds.height);
+  const signX = rawSpanX < 0 ? -1 : 1;
+  const signY = rawSpanY < 0 ? -1 : 1;
+  const newW = Math.max(8, Math.abs(rawSpanX));
+  const newH = Math.max(8, Math.abs(rawSpanY));
+
+  const newMinX = fromCenter
+    ? (initialBounds.minX + initialBounds.maxX) / 2 - newW / 2
+    : signX > 0
+      ? anchorX
+      : anchorX - newW;
+  const newMinY = fromCenter
+    ? (initialBounds.minY + initialBounds.maxY) / 2 - newH / 2
+    : signY > 0
+      ? anchorY
+      : anchorY - newH;
+
+  const baseW = Math.max(1, initialBounds.width);
+  const baseH = Math.max(1, initialBounds.height);
+  const scaleX = newW / baseW;
+  const scaleY = newH / baseH;
 
   return snapshot.map((el) => {
-    if (!selectedIds.has(el.id) || el.locked) return el;
-    const nextX = newMinX + (el.x - initialBounds.minX) * scaleX;
-    const nextY = newMinY + (el.y - initialBounds.minY) * scaleY;
+    if (el.isDeleted || !selectedIds.has(el.id) || el.locked) return el;
+
+    const relMinX = el.x - initialBounds.minX;
+    const relMinY = el.y - initialBounds.minY;
     const nextW = Math.max(8, el.width * scaleX);
     const nextH = Math.max(8, el.height * scaleY);
 
     if (el.type === "line" || el.type === "arrow" || el.type === "freedraw") {
-      const scaledPoints: Point[] = el.points.map(([px, py]) => [px * scaleX, py * scaleY]);
+      const relPts = el.points.map(([px, py]): Point => {
+        const gx = el.x + px - initialBounds.minX;
+        const gy = el.y + py - initialBounds.minY;
+        const nx = signX > 0 ? newMinX + gx * scaleX : newMinX + (baseW - gx) * scaleX;
+        const ny = signY > 0 ? newMinY + gy * scaleY : newMinY + (baseH - gy) * scaleY;
+        return [nx, ny];
+      });
+      const originX = relPts[0]?.[0] ?? newMinX;
+      const originY = relPts[0]?.[1] ?? newMinY;
+      const localPts: Point[] = relPts.map(([gx, gy]) => [gx - originX, gy - originY]);
       return bumpElementVersion({
         ...el,
-        x: nextX,
-        y: nextY,
+        x: originX,
+        y: originY,
         width: nextW,
         height: nextH,
-        points: scaledPoints,
+        points: localPts,
       });
     }
+
+    const nextX =
+      signX > 0
+        ? newMinX + relMinX * scaleX
+        : newMinX + (baseW - (relMinX + el.width)) * scaleX;
+    const nextY =
+      signY > 0
+        ? newMinY + relMinY * scaleY
+        : newMinY + (baseH - (relMinY + el.height)) * scaleY;
 
     return bumpElementVersion({
       ...el,
@@ -211,28 +290,40 @@ export function reorderZIndex(
   selectedIds: string[],
   direction: ZOrderDirection,
 ): CanvasElement[] {
-  const set = new Set(selectedIds);
+  const baseSet = new Set(selectedIds);
+  const movableSet = new Set<string>();
+  for (const el of elements) {
+    if (el.isDeleted || el.locked) continue;
+    if (
+      baseSet.has(el.id) ||
+      (el.type === "text" && el.containerId != null && baseSet.has(el.containerId))
+    ) {
+      movableSet.add(el.id);
+    }
+  }
+  if (movableSet.size === 0) return elements;
+
   const next = [...elements];
   if (direction === "front") {
-    const nonSel = next.filter((e) => !set.has(e.id));
-    const sel = next.filter((e) => set.has(e.id));
+    const nonSel = next.filter((e) => !movableSet.has(e.id));
+    const sel = next.filter((e) => movableSet.has(e.id));
     return [...nonSel, ...sel];
   }
   if (direction === "back") {
-    const sel = next.filter((e) => set.has(e.id));
-    const nonSel = next.filter((e) => !set.has(e.id));
+    const sel = next.filter((e) => movableSet.has(e.id));
+    const nonSel = next.filter((e) => !movableSet.has(e.id));
     return [...sel, ...nonSel];
   }
   if (direction === "forward") {
     for (let i = next.length - 2; i >= 0; i -= 1) {
-      if (set.has(next[i]!.id) && !set.has(next[i + 1]!.id)) {
+      if (movableSet.has(next[i]!.id) && !movableSet.has(next[i + 1]!.id)) {
         [next[i], next[i + 1]] = [next[i + 1]!, next[i]!];
       }
     }
     return next;
   }
   for (let i = 1; i < next.length; i += 1) {
-    if (set.has(next[i]!.id) && !set.has(next[i - 1]!.id)) {
+    if (movableSet.has(next[i]!.id) && !movableSet.has(next[i - 1]!.id)) {
       [next[i], next[i - 1]] = [next[i - 1]!, next[i]!];
     }
   }
@@ -240,11 +331,13 @@ export function reorderZIndex(
 }
 
 export function groupSelection(elements: CanvasElement[], selectedIds: string[]): CanvasElement[] {
-  if (selectedIds.length < 2) return elements;
-  const groupId = `grp-${crypto.randomUUID().slice(0, 8)}`;
   const set = new Set(selectedIds);
+  const unlockedTargets = elements.filter((el) => !el.isDeleted && !el.locked && set.has(el.id));
+  if (unlockedTargets.length < 2) return elements;
+  const targetIds = new Set(unlockedTargets.map((el) => el.id));
+  const groupId = `grp-${crypto.randomUUID().slice(0, 8)}`;
   return elements.map((el) =>
-    set.has(el.id) ? bumpElementVersion({ ...el, groupIds: [...el.groupIds, groupId] }) : el,
+    targetIds.has(el.id) ? bumpElementVersion({ ...el, groupIds: [...el.groupIds, groupId] }) : el,
   );
 }
 
@@ -252,12 +345,13 @@ export function ungroupSelection(elements: CanvasElement[], selectedIds: string[
   const set = new Set(selectedIds);
   const groupsToRemove = new Set<string>();
   for (const el of elements) {
-    if (set.has(el.id) && el.groupIds.length > 0) {
+    if (!el.isDeleted && !el.locked && set.has(el.id) && el.groupIds.length > 0) {
       groupsToRemove.add(el.groupIds[el.groupIds.length - 1]!);
     }
   }
   if (groupsToRemove.size === 0) return elements;
   return elements.map((el) => {
+    if (el.isDeleted || el.locked) return el;
     const remaining = el.groupIds.filter((g) => !groupsToRemove.has(g));
     return remaining.length !== el.groupIds.length
       ? bumpElementVersion({ ...el, groupIds: remaining })
@@ -270,8 +364,41 @@ export function toggleLockSelection(
   selectedIds: string[],
 ): CanvasElement[] {
   const set = new Set(selectedIds);
-  const anyUnlocked = elements.some((el) => set.has(el.id) && !el.locked);
-  return elements.map((el) =>
-    set.has(el.id) ? bumpElementVersion({ ...el, locked: anyUnlocked }) : el,
-  );
+  const activeSelected = elements.filter((el) => !el.isDeleted && set.has(el.id));
+  if (activeSelected.length === 0) return elements;
+
+  // Match Excalidraw: lock only when ALL selected elements are unlocked; if any is locked, unlock all.
+  const nextLocked = activeSelected.every((el) => !el.locked);
+  let dirty = false;
+
+  const next = elements.map((el) => {
+    if (el.isDeleted) return el;
+    const matches =
+      set.has(el.id) || (el.type === "text" && el.containerId != null && set.has(el.containerId));
+    if (!matches || el.locked === nextLocked) return el;
+    dirty = true;
+    return bumpElementVersion({ ...el, locked: nextLocked });
+  });
+
+  return dirty ? next : elements;
+}
+
+export function unlockAllOnPage(
+  elements: CanvasElement[],
+  activePageId = "page-1",
+): { elements: CanvasElement[]; unlockedIds: string[] } {
+  const unlockedIds: string[] = [];
+  const next = elements.map((el) => {
+    if (el.isDeleted || !el.locked || (el.pageId ?? "page-1") !== activePageId) {
+      return el;
+    }
+    if (!(el.type === "text" && el.containerId)) {
+      unlockedIds.push(el.id);
+    }
+    return bumpElementVersion({ ...el, locked: false });
+  });
+  return {
+    elements: unlockedIds.length > 0 ? next : elements,
+    unlockedIds,
+  };
 }

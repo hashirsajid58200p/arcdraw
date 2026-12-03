@@ -20,7 +20,7 @@ const WS_BASE =
     ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`
     : "ws://localhost:8787");
 
-export type SyncStatus = "saved" | "syncing" | "offline" | "connecting";
+export type SyncStatus = "local" | "saved" | "syncing" | "offline" | "connecting";
 
 export interface CollabClientOptions {
   boardId: string;

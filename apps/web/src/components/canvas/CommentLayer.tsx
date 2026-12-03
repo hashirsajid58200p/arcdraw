@@ -33,15 +33,22 @@ export function CommentLayer({
   const [draftBody, setDraftBody] = useState("");
   const [replyBody, setReplyBody] = useState("");
 
+  const isLocalOrLive =
+    !boardId ||
+    boardId === "sandbox" ||
+    boardId === "pending" ||
+    boardId.startsWith("local-") ||
+    boardId.startsWith("live-");
+
   const loadComments = useCallback(async () => {
-    if (!boardId || boardId === "sandbox" || boardId === "pending" || boardId.startsWith("live-")) return;
+    if (isLocalOrLive) return;
     try {
       const res = await apiClient.listComments(boardId);
       setComments(res.comments);
     } catch {
       // Offline/guest boards keep ephemeral local state
     }
-  }, [boardId]);
+  }, [boardId, isLocalOrLive]);
 
   useEffect(() => {
     void loadComments();
@@ -62,17 +69,7 @@ export function CommentLayer({
   const handleCreateRoot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftPin || !draftBody.trim()) return;
-    try {
-      const res = await apiClient.createComment(boardId, {
-        pageId: activePageId,
-        x: draftPin.x,
-        y: draftPin.y,
-        body: draftBody.trim(),
-      });
-      setComments((prev) => [...prev, res.comment]);
-      setActiveThreadId(res.comment.id);
-      onCommentEvent?.("created", res.comment.id);
-    } catch {
+    const makeLocal = () => {
       const localCmt: BoardCommentDto = {
         id: `local-${crypto.randomUUID().slice(0, 6)}`,
         boardId,
@@ -89,6 +86,24 @@ export function CommentLayer({
       };
       setComments((prev) => [...prev, localCmt]);
       setActiveThreadId(localCmt.id);
+    };
+
+    if (isLocalOrLive) {
+      makeLocal();
+    } else {
+      try {
+        const res = await apiClient.createComment(boardId, {
+          pageId: activePageId,
+          x: draftPin.x,
+          y: draftPin.y,
+          body: draftBody.trim(),
+        });
+        setComments((prev) => [...prev, res.comment]);
+        setActiveThreadId(res.comment.id);
+        onCommentEvent?.("created", res.comment.id);
+      } catch {
+        makeLocal();
+      }
     }
     setDraftBody("");
     onClearDraft();
@@ -97,18 +112,36 @@ export function CommentLayer({
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRoot || !replyBody.trim()) return;
-    try {
-      const res = await apiClient.createComment(boardId, {
+    if (isLocalOrLive) {
+      const localReply: BoardCommentDto = {
+        id: `local-${crypto.randomUUID().slice(0, 6)}`,
+        boardId,
         pageId: activePageId,
         x: activeRoot.x,
         y: activeRoot.y,
+        authorId: "local",
+        authorName: "You",
+        authorColor: "#EB9B16",
         body: replyBody.trim(),
         parentId: activeRoot.id,
-      });
-      setComments((prev) => [...prev, res.comment]);
-      onCommentEvent?.("created", res.comment.id);
-    } catch {
-      // Ignore offline
+        resolved: false,
+        createdAt: new Date().toISOString(),
+      };
+      setComments((prev) => [...prev, localReply]);
+    } else {
+      try {
+        const res = await apiClient.createComment(boardId, {
+          pageId: activePageId,
+          x: activeRoot.x,
+          y: activeRoot.y,
+          body: replyBody.trim(),
+          parentId: activeRoot.id,
+        });
+        setComments((prev) => [...prev, res.comment]);
+        onCommentEvent?.("created", res.comment.id);
+      } catch {
+        // Ignore offline
+      }
     }
     setReplyBody("");
   };
@@ -118,6 +151,7 @@ export function CommentLayer({
     setComments((prev) =>
       prev.map((c) => (c.id === cmt.id ? { ...c, resolved: nextResolved } : c)),
     );
+    if (isLocalOrLive) return;
     try {
       await apiClient.updateComment(boardId, cmt.id, { resolved: nextResolved });
       onCommentEvent?.("updated", cmt.id);
@@ -129,6 +163,7 @@ export function CommentLayer({
   const handleDelete = async (cmt: BoardCommentDto) => {
     setComments((prev) => prev.filter((c) => c.id !== cmt.id && c.parentId !== cmt.id));
     if (activeThreadId === cmt.id) setActiveThreadId(null);
+    if (isLocalOrLive) return;
     try {
       await apiClient.deleteComment(boardId, cmt.id);
       onCommentEvent?.("deleted", cmt.id);

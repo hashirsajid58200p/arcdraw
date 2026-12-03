@@ -30,6 +30,7 @@ import {
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useUiStore } from "@/stores/uiStore";
 import { apiClient } from "@/lib/apiClient";
+import { localDraftCache } from "@/lib/draftCache";
 
 export function CanvasTopLeftBar({
   boardId,
@@ -68,6 +69,8 @@ export function CanvasTopLeftBar({
     const next = draftTitle.trim() || "Untitled Board";
     if (next === boardTitle) return;
     setBoardMeta({ boardId, boardTitle: next });
+    void localDraftCache.saveFullDraft(boardId, { title: next });
+    if (boardId === "sandbox" || boardId.startsWith("local-") || boardId.startsWith("live-")) return;
     try {
       await apiClient.updateBoard(boardId, { title: next });
     } catch {
@@ -114,7 +117,7 @@ export function CanvasTopLeftBar({
           <DropdownMenuItem asChild>
             <Link href="/templates" className="flex items-center gap-2">
               <LayoutTemplate className="h-3.5 w-3.5" />
-              Pro Blueprints
+              Templates
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -188,9 +191,9 @@ export function CanvasTopLeftBar({
       {readOnly ? (
         <span
           data-testid="readonly-badge"
-          className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-300"
+          className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300"
         >
-          View Only
+          Watch only
         </span>
       ) : (
         <>

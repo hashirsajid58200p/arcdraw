@@ -6,7 +6,7 @@ import { BoardWorkspaceEditor } from "@/components/canvas/BoardWorkspaceEditor";
 
 function BoardPageContent() {
   const params = useSearchParams();
-  const boardId = params.get("id") ?? params.get("room") ?? "board-welcome";
+  const boardId = params.get("id") ?? params.get("room") ?? "sandbox";
   const modeParam = params.get("mode");
   const mode = modeParam === "view" ? "view" : modeParam === "edit" ? "edit" : null;
   const templateId = params.get("template");

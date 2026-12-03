@@ -42,9 +42,9 @@ interface DynamicIslandContextValue {
 const SIZE_PRESETS: Record<SizePresets, { width: number; height: number; borderRadius: number }> = {
   reset: { width: 150, height: 36, borderRadius: 9999 },
   empty: { width: 0, height: 0, borderRadius: 9999 },
-  default: { width: 168, height: 36, borderRadius: 9999 },
-  compact: { width: 220, height: 36, borderRadius: 9999 },
-  compactLong: { width: 288, height: 36, borderRadius: 9999 },
+  default: { width: 176, height: 36, borderRadius: 9999 },
+  compact: { width: 244, height: 36, borderRadius: 9999 },
+  compactLong: { width: 300, height: 36, borderRadius: 9999 },
   compactMedium: { width: 256, height: 42, borderRadius: 20 },
   medium: { width: 310, height: 112, borderRadius: 22 },
   long: { width: 356, height: 44, borderRadius: 9999 },

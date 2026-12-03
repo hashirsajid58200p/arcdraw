@@ -36,7 +36,7 @@ export const AppStateSchema = z.object({
   currentItemRoughness: z.number().default(1),
   currentItemOpacity: z.number().default(100),
   currentItemRoundness: z.number().default(8),
-  currentItemFontFamily: FontFamilySchema.default("sans"),
+  currentItemFontFamily: FontFamilySchema.default("hand"),
   currentItemFontSize: z.number().default(18),
   currentItemTextAlign: TextAlignSchema.default("left"),
 });

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StudioSidePanel } from "@/components/ui/sheet";
 import { apiClient } from "@/lib/apiClient";
+import { localDraftCache } from "@/lib/draftCache";
 import { useCanvasStore } from "@/stores/canvasStore";
 
 export function VersionHistoryDrawer({
@@ -25,17 +26,34 @@ export function VersionHistoryDrawer({
   const [label, setLabel] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const isLocalOrLive =
+    boardId === "sandbox" || boardId.startsWith("local-") || boardId.startsWith("live-");
+
   const loadVersions = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient.listBoardVersions(boardId);
-      setVersions(res.versions);
+      if (isLocalOrLive) {
+        const localSnaps = await localDraftCache.listSnapshots(boardId);
+        setVersions(
+          localSnaps.map((s) => ({
+            id: s.id,
+            boardId: s.boardId,
+            version: s.version,
+            label: s.label,
+            createdBy: "local",
+            createdAt: s.createdAt,
+          })),
+        );
+      } else {
+        const res = await apiClient.listBoardVersions(boardId);
+        setVersions(res.versions);
+      }
     } catch {
       setVersions([]);
     } finally {
       setLoading(false);
     }
-  }, [boardId]);
+  }, [boardId, isLocalOrLive]);
 
   useEffect(() => {
     if (open) void loadVersions();
@@ -44,20 +62,34 @@ export function VersionHistoryDrawer({
   const handleSaveSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();
     const st = useCanvasStore.getState();
-    await apiClient.createBoardVersion(boardId, {
-      label: label.trim() || "Checkpoint",
-      scene: {
-        schemaVersion: BRAND.sceneVersion,
-        elements: st.elements,
-        appState: st.appState,
-        files: {},
-      },
-    });
+    const nextLabel = label.trim() || "Checkpoint";
+    if (isLocalOrLive) {
+      await localDraftCache.saveSnapshot(boardId, nextLabel, st.elements);
+    } else {
+      await apiClient.createBoardVersion(boardId, {
+        label: nextLabel,
+        scene: {
+          schemaVersion: BRAND.sceneVersion,
+          elements: st.elements,
+          appState: st.appState,
+          files: {},
+        },
+      });
+    }
     setLabel("");
     await loadVersions();
   };
 
   const handleRestore = async (versionId: string) => {
+    if (isLocalOrLive) {
+      const localSnaps = await localDraftCache.listSnapshots(boardId);
+      const found = localSnaps.find((s) => s.id === versionId);
+      if (found) {
+        useCanvasStore.getState().setElements(found.elements, true);
+        onRestored?.(found.elements);
+      }
+      return;
+    }
     const res = await apiClient.restoreBoardVersion(boardId, versionId);
     useCanvasStore.getState().setElements(res.scene.elements, true);
     onRestored?.(res.scene.elements);
@@ -71,7 +103,7 @@ export function VersionHistoryDrawer({
       side="right"
       testId="version-history-drawer"
       title="Version History"
-      subtitle="Named checkpoints & autosaves"
+      subtitle={isLocalOrLive ? "Saved on this device" : "Saved checkpoints"}
       icon={<History className="h-4 w-4 text-[var(--accent)]" />}
     >
       <form onSubmit={handleSaveSnapshot} className="flex items-center gap-2">
@@ -92,7 +124,7 @@ export function VersionHistoryDrawer({
         {loading && <p className="text-xs text-[var(--text-muted)]">Loading checkpoints...</p>}
         {!loading && versions.length === 0 && (
           <p className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-xs text-[var(--text-muted)]">
-            No saved checkpoints yet. Sign in to save cloud version checkpoints.
+            No saved checkpoints yet. Save one above anytime.
           </p>
         )}
         {versions.map((v) => (
@@ -104,7 +136,7 @@ export function VersionHistoryDrawer({
               <p className="truncate font-medium text-[var(--text-primary)]">
                 v{v.version} — {v.label ?? "Autosave"}
               </p>
-              <p className="text-[10px] text-[var(--text-muted)]">
+              <p className="text-[10px] tabular-nums text-[var(--text-muted)]">
                 {new Date(v.createdAt).toLocaleString()}
               </p>
             </div>

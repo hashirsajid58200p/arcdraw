@@ -4,7 +4,7 @@ import { resolveThemeColor } from "../themeColors";
 export function getCanvasFontFamily(family: FontFamily): string {
   switch (family) {
     case "hand":
-      return '"Caveat", "Virgil", cursive';
+      return '"Virgil", "Caveat", cursive';
     case "mono":
       return '"JetBrains Mono", ui-monospace, monospace';
     case "sans":

@@ -147,7 +147,7 @@ export function createElement(
         height: opts.height ?? 28,
         text: opts.text ?? "",
         fontSize: opts.appState?.currentItemFontSize ?? 18,
-        fontFamily: opts.appState?.currentItemFontFamily ?? "sans",
+        fontFamily: opts.appState?.currentItemFontFamily ?? "hand",
         textAlign: opts.appState?.currentItemTextAlign ?? "left",
         verticalAlign: "top",
         lineHeight: 1.35,
@@ -186,7 +186,7 @@ export function createElement(
         side: "center",
         collapsed: false,
         branchColor: "#EB9B16",
-        fontFamily: "sans",
+        fontFamily: opts.appState?.currentItemFontFamily ?? "hand",
         fontSize: 15,
       };
     case "code-block":

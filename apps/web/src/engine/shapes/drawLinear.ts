@@ -2,6 +2,7 @@ import type { ArrowElement, Arrowhead, LineElement, Point } from "@unamed/shared
 import { buildRoughOptions, shapeCache } from "../shapeCache";
 import { resolveThemeColor } from "../themeColors";
 import { drawRoughDrawable, getStrokeDash, traceRoundedRect } from "./common";
+import { getCanvasFontFamily } from "./drawText";
 
 type LinearElement = LineElement | ArrowElement;
 
@@ -245,7 +246,7 @@ export function drawLinearElement(
       const [mx, my] = getArrowMidpoint(el);
       const label = el.label.trim();
       ctx.save();
-      ctx.font = '600 12px "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif';
+      ctx.font = `600 12px ${getCanvasFontFamily("hand")}`;
       const padX = 8;
       const pillW = ctx.measureText(label).width + padX * 2;
       const pillH = 22;

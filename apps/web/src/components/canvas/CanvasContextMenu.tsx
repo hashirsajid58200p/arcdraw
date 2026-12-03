@@ -8,9 +8,11 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  Lock,
   Scissors,
   Trash2,
   Ungroup,
+  Unlock,
 } from "lucide-react";
 import type { CanvasElement } from "@unamed/shared";
 import { AiProviderIcon } from "@/components/brand";
@@ -32,6 +34,8 @@ export function CanvasContextMenu({
   onSceneCommitted?: (elements: CanvasElement[]) => void;
 }) {
   const selectedIds = useCanvasStore((s) => s.selectedIds);
+  const elements = useCanvasStore((s) => s.elements);
+  const activePageId = useCanvasStore((s) => s.activePageId);
   const readOnly = useCanvasStore((s) => s.readOnly);
 
   useEffect(() => {
@@ -54,6 +58,14 @@ export function CanvasContextMenu({
   if (!position) return null;
 
   const st = useCanvasStore.getState();
+  const activePageElements = elements.filter(
+    (el) => !el.isDeleted && (el.pageId ?? "page-1") === activePageId,
+  );
+  const selectedElements = activePageElements.filter((el) => selectedIds.includes(el.id));
+  const anySelectedLocked = selectedElements.some((el) => el.locked);
+  const allSelectedLocked =
+    selectedElements.length > 0 && selectedElements.every((el) => el.locked);
+  const hasLockedOnPage = activePageElements.some((el) => el.locked);
 
   const run = (fn: () => void) => {
     fn();
@@ -78,22 +90,24 @@ export function CanvasContextMenu({
     >
       {!readOnly && selectedIds.length > 0 && (
         <>
-          <button
-            type="button"
-            onClick={() =>
-              run(() => {
-                st.copySelected();
-                st.deleteSelected();
-              })
-            }
-            className={itemClass}
-          >
-            <span className="flex items-center gap-2">
-              <Scissors className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Cut
-            </span>
-            <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘X</kbd>
-          </button>
+          {!allSelectedLocked && (
+            <button
+              type="button"
+              onClick={() =>
+                run(() => {
+                  st.copySelected();
+                  st.deleteSelected();
+                })
+              }
+              className={itemClass}
+            >
+              <span className="flex items-center gap-2">
+                <Scissors className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                Cut
+              </span>
+              <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘X</kbd>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -119,60 +133,81 @@ export function CanvasContextMenu({
             </span>
             <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘D</kbd>
           </button>
-          <div className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
-          {selectedIds.length >= 2 && (
-            <button
-              type="button"
-              onClick={() => run(() => st.groupSelected())}
-              className={itemClass}
-            >
-              <span className="flex items-center gap-2">
-                <Group className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                Group
-              </span>
-              <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘G</kbd>
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => run(() => st.ungroupSelected())}
+            onClick={() => run(() => st.toggleLockSelected())}
             className={itemClass}
           >
             <span className="flex items-center gap-2">
-              <Ungroup className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Ungroup
+              {anySelectedLocked ? (
+                <Unlock className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              ) : (
+                <Lock className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              )}
+              {anySelectedLocked ? "Unlock" : "Lock"}
             </span>
-            <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘⇧G</kbd>
+            <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘⇧L</kbd>
           </button>
-          <button
-            type="button"
-            onClick={() => run(() => st.reorderSelectedZIndex("front"))}
-            className={itemClass}
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Bring to Front
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => run(() => st.reorderSelectedZIndex("back"))}
-            className={itemClass}
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-              Send to Back
-            </span>
-          </button>
-          {selectedIds.length >= 2 && (
-            <button
-              type="button"
-              onClick={() => run(() => st.tidySelectionOrPage())}
-              className="t-interactive flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-[var(--text-accent)] hover:bg-[var(--bg-active-tool)]"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Auto-Tidy Selection
-            </button>
+          {!allSelectedLocked && (
+            <>
+              <div className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
+              {selectedIds.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => run(() => st.groupSelected())}
+                  className={itemClass}
+                >
+                  <span className="flex items-center gap-2">
+                    <Group className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Group
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘G</kbd>
+                </button>
+              )}
+              {selectedElements.some((el) => el.groupIds.length > 0 && !el.locked) && (
+                <button
+                  type="button"
+                  onClick={() => run(() => st.ungroupSelected())}
+                  className={itemClass}
+                >
+                  <span className="flex items-center gap-2">
+                    <Ungroup className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Ungroup
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--text-muted)]">⌘⇧G</kbd>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => run(() => st.reorderSelectedZIndex("front"))}
+                className={itemClass}
+              >
+                <span className="flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  Bring to Front
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => run(() => st.reorderSelectedZIndex("back"))}
+                className={itemClass}
+              >
+                <span className="flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  Send to Back
+                </span>
+              </button>
+              {selectedIds.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => run(() => st.tidySelectionOrPage())}
+                  className="t-interactive flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-[var(--text-accent)] hover:bg-[var(--bg-active-tool)]"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  Auto-Tidy Selection
+                </button>
+              )}
+            </>
           )}
           <div className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
           <button
@@ -186,16 +221,34 @@ export function CanvasContextMenu({
             <AiProviderIcon provider="arcdraw" className="h-3.5 w-3.5" />
             Ask AI about Selection
           </button>
+          {!allSelectedLocked && (
+            <button
+              type="button"
+              onClick={() => run(() => st.deleteSelected())}
+              className="t-interactive flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-red-500 hover:bg-red-500/10"
+            >
+              <span className="flex items-center gap-2">
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </span>
+              <kbd className="font-mono text-[10px]">Del</kbd>
+            </button>
+          )}
+          <div className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
+        </>
+      )}
+
+      {!readOnly && selectedIds.length === 0 && hasLockedOnPage && (
+        <>
           <button
             type="button"
-            onClick={() => run(() => st.deleteSelected())}
-            className="t-interactive flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-red-500 hover:bg-red-500/10"
+            onClick={() => run(() => st.unlockAllOnActivePage())}
+            className={itemClass}
           >
             <span className="flex items-center gap-2">
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
+              <Unlock className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              Unlock all elements
             </span>
-            <kbd className="font-mono text-[10px]">Del</kbd>
           </button>
           <div className="-mx-1 my-1 h-px bg-[var(--border-subtle)]" />
         </>

@@ -105,7 +105,6 @@ export function StyleInspector({
   const appState = useCanvasStore((s) => s.appState);
   const readOnly = useCanvasStore((s) => s.readOnly);
   const theme = useUiStore((s) => s.theme);
-  const minimapOpen = useUiStore((s) => s.minimapOpen);
 
   if (hidden || readOnly) return null;
 
@@ -118,6 +117,9 @@ export function StyleInspector({
   if (!isCreationTool && selectedIds.length === 0) return null;
 
   const selectedElements = elements.filter((el) => !el.isDeleted && selectedIds.includes(el.id));
+  const allSelectedLocked =
+    selectedElements.length > 0 && selectedElements.every((el) => el.locked);
+  const anySelectedLocked = selectedElements.some((el) => el.locked);
   const primary = selectedElements[0];
 
   const currentStroke = primary?.strokeColor ?? appState.currentItemStrokeColor;
@@ -128,6 +130,8 @@ export function StyleInspector({
   const currentRoughness = primary?.roughness ?? appState.currentItemRoughness;
   const currentRoundness = primary?.roundness ?? appState.currentItemRoundness;
   const currentOpacity = primary?.opacity ?? appState.currentItemOpacity;
+  const currentFontFamily =
+    primary && "fontFamily" in primary ? primary.fontFamily : appState.currentItemFontFamily;
 
   const patchSelectedOrDefaults = (patch: Partial<CanvasElement>) => {
     const st = useCanvasStore.getState();
@@ -145,11 +149,20 @@ export function StyleInspector({
 
     if (st.selectedIds.length > 0) {
       const selSet = new Set(st.selectedIds);
-      const next = st.elements.map((el) =>
-        selSet.has(el.id) ? bumpElementVersion({ ...el, ...patch } as CanvasElement) : el,
-      );
-      st.setElements(next, true);
-      onSceneCommitted?.(next);
+      let changed = false;
+      const next = st.elements.map((el) => {
+        if (el.isDeleted || el.locked) return el;
+        const matches =
+          selSet.has(el.id) ||
+          (el.type === "text" && el.containerId != null && selSet.has(el.containerId));
+        if (!matches) return el;
+        changed = true;
+        return bumpElementVersion({ ...el, ...patch } as CanvasElement);
+      });
+      if (changed) {
+        st.setElements(next, true);
+        onSceneCommitted?.(next);
+      }
     }
   };
 
@@ -165,11 +178,9 @@ export function StyleInspector({
   return (
     <aside
       data-testid="style-inspector"
-      className={`t-dropdown is-open scrollbar-thin pointer-events-auto absolute right-4 top-[68px] z-20 w-52 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 p-3 text-xs shadow-[var(--shadow-island)] backdrop-blur-md ${
-        minimapOpen ? "max-h-[calc(100vh-286px)]" : "max-h-[calc(100vh-160px)]"
-      }`}
+      className="t-dropdown is-open scrollbar-thin pointer-events-auto absolute left-[74px] top-1/2 z-20 max-h-[calc(100vh-148px)] w-[184px] -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 p-2.5 text-xs shadow-[var(--shadow-island)] backdrop-blur-md"
     >
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {/* Stroke Color */}
         <div>
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -372,28 +383,35 @@ export function StyleInspector({
               Typography
             </p>
             <div className="grid grid-cols-3 gap-1">
-              {(["sans", "hand", "mono"] as FontFamily[]).map((ff) => (
-                <button
-                  key={ff}
-                  type="button"
-                  onClick={() => {
-                    st.updateAppState({ currentItemFontFamily: ff });
-                    if (selectedIds.length > 0) {
-                      const next = elements.map((el) =>
-                        selectedIds.includes(el.id) &&
-                        (el.type === "text" || el.type === "sticky" || el.type === "mindmap-node")
-                          ? bumpElementVersion({ ...el, fontFamily: ff })
-                          : el,
-                      );
-                      st.setElements(next, true);
-                      onSceneCommitted?.(next);
-                    }
-                  }}
-                  className="rounded-md border border-[var(--border-subtle)] py-1 text-[10px] capitalize hover:bg-[var(--bg-muted)]"
-                >
-                  {ff}
-                </button>
-              ))}
+              {(["hand", "sans", "mono"] as FontFamily[]).map((ff) => {
+                const active = currentFontFamily === ff;
+                return (
+                  <button
+                    key={ff}
+                    type="button"
+                    onClick={() => {
+                      st.updateAppState({ currentItemFontFamily: ff });
+                      if (selectedIds.length > 0) {
+                        const next = elements.map((el) =>
+                          selectedIds.includes(el.id) &&
+                          (el.type === "text" || el.type === "sticky" || el.type === "mindmap-node")
+                            ? bumpElementVersion({ ...el, fontFamily: ff })
+                            : el,
+                        );
+                        st.setElements(next, true);
+                        onSceneCommitted?.(next);
+                      }
+                    }}
+                    className={`rounded-md border py-1 text-[10px] capitalize ${
+                      active
+                        ? "border-[var(--accent)] bg-[var(--bg-active-tool)] font-semibold text-[var(--text-accent)]"
+                        : "border-[var(--border-subtle)] hover:bg-[var(--bg-muted)]"
+                    }`}
+                  >
+                    {ff}
+                  </button>
+                );
+              })}
             </div>
             <div className="mt-1.5 grid grid-cols-3 gap-1">
               {(
@@ -602,7 +620,7 @@ export function StyleInspector({
             )}
 
             <div className="mt-1.5 flex gap-1">
-              {selectedIds.length >= 2 && (
+              {selectedIds.length >= 2 && !allSelectedLocked && (
                 <button
                   type="button"
                   onClick={() => {
@@ -614,7 +632,7 @@ export function StyleInspector({
                   <Group className="h-3 w-3" /> Group
                 </button>
               )}
-              {selectedElements.some((e) => e.groupIds.length > 0) && (
+              {selectedElements.some((e) => e.groupIds.length > 0 && !e.locked) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -634,7 +652,7 @@ export function StyleInspector({
                 }}
                 className="flex flex-1 items-center justify-center gap-1 rounded-md border border-[var(--border-subtle)] py-1 text-[10px] hover:bg-[var(--bg-muted)]"
               >
-                {selectedElements.some((e) => e.locked) ? (
+                {anySelectedLocked ? (
                   <>
                     <Unlock className="h-3 w-3" /> Unlock
                   </>

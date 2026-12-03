@@ -3,6 +3,7 @@ import {
   SceneDataSchema,
   type CanvasElement,
   type CodeBlockElement,
+  type FontFamily,
   type MindmapNodeElement,
   type Point,
   type SceneData,
@@ -35,7 +36,11 @@ function selectExportElements(options: ExportImageOptions): CanvasElement[] {
   return active;
 }
 
-export async function exportSceneToPngBlob(options: ExportImageOptions): Promise<Blob> {
+export async function exportSceneToRasterBlob(
+  options: ExportImageOptions,
+  mimeType: "image/png" | "image/webp" = "image/png",
+  quality = 0.94,
+): Promise<Blob> {
   const items = selectExportElements(options);
   const bounds = getCommonBounds(items) ?? {
     minX: 0,
@@ -73,26 +78,8 @@ export async function exportSceneToPngBlob(options: ExportImageOptions): Promise
   });
 
   if (options.transparentBackground) {
-    // Re-render onto transparent canvas by clearing background rect first
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.translate(-bounds.minX + padding, -bounds.minY + padding);
-    // Use renderStaticScene without fill? Simple pixel background strip works cleanly too,
-    // or draw on a fresh canvas. Let's preserve crispness by keeping renderStaticScene's solid mode
-    // and clearing exact background rgb if requested.
-    ctx.restore();
-    renderStaticScene(ctx, items, {
-      viewport: { zoom: 1, scrollX: -bounds.minX + padding, scrollY: -bounds.minY + padding },
-      cssWidth,
-      cssHeight,
-      dpr: scale,
-      theme,
-      gridEnabled: false,
-      gridSize: 20,
-    });
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const [br, bg, bb] = theme === "dark" ? [18, 18, 20] : [255, 255, 255];
+    const [br, bg, bb] = theme === "dark" ? [0, 0, 0] : [255, 255, 255];
     const d = imgData.data;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i] === br && d[i + 1] === bg && d[i + 2] === bb) {
@@ -103,11 +90,39 @@ export async function exportSceneToPngBlob(options: ExportImageOptions): Promise
   }
 
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("PNG export failed"));
-    }, "image/png");
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error(`${mimeType} export failed`));
+      },
+      mimeType,
+      quality,
+    );
   });
+}
+
+export async function exportSceneToPngBlob(options: ExportImageOptions): Promise<Blob> {
+  return exportSceneToRasterBlob(options, "image/png");
+}
+
+export function exportSceneToHtmlString(options: ExportImageOptions, title: string = BRAND.name): string {
+  const svg = exportSceneToSvgString(options);
+  const bg = options.theme === "dark" ? "#000000" : "#FFFFFF";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeXml(title)}</title>
+<style>
+  html, body { margin: 0; height: 100%; background: ${bg}; display: flex; align-items: center; justify-content: center; }
+  svg { max-width: 96vw; max-height: 96vh; height: auto; width: auto; }
+</style>
+</head>
+<body>
+${svg}
+</body>
+</html>`;
 }
 
 function escapeXml(str: string): string {
@@ -277,6 +292,12 @@ export function exportSceneToSvgString(options: ExportImageOptions): string {
   const ox = -rawBounds.minX + basePadding;
   const oy = -rawBounds.minY + basePadding + topExtra;
   const sansFont = `'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif`;
+  const getSvgFont = (ff?: FontFamily) =>
+    ff === "hand"
+      ? `'Virgil', 'Caveat', cursive`
+      : ff === "mono"
+        ? `'JetBrains Mono', monospace`
+        : sansFont;
 
   const parts: string[] = [];
   if (!options.transparentBackground) {
@@ -388,7 +409,7 @@ export function exportSceneToSvgString(options: ExportImageOptions): string {
           )
           .join("");
         parts.push(
-          `<text x="${cx}" y="${startY}" fill="${textCol}" font-size="${el.fontSize}" text-anchor="middle" dominant-baseline="central" font-family="${sansFont}"${transform}>${tspans}</text>`,
+          `<text x="${cx}" y="${startY}" fill="${textCol}" font-size="${el.fontSize}" text-anchor="middle" dominant-baseline="central" font-family="${getSvgFont(el.fontFamily)}"${transform}>${tspans}</text>`,
         );
       }
       if ((el.votes?.length ?? 0) > 0) {
@@ -428,7 +449,7 @@ export function exportSceneToSvgString(options: ExportImageOptions): string {
             ? "#FAFAFA"
             : "#09090B";
         parts.push(
-          `<text x="${cx}" y="${cy}" fill="${nodeTextCol}" font-size="${el.fontSize}" font-weight="${isRootMindmap ? 600 : 500}" text-anchor="middle" dominant-baseline="central" font-family="${sansFont}"${transform}>${escapeXml(el.text)}</text>`,
+          `<text x="${cx}" y="${cy}" fill="${nodeTextCol}" font-size="${el.fontSize}" font-weight="${isRootMindmap ? 600 : 500}" text-anchor="middle" dominant-baseline="central" font-family="${getSvgFont(el.fontFamily)}"${transform}>${escapeXml(el.text)}</text>`,
         );
       }
     } else if (el.type === "ellipse") {
@@ -490,7 +511,7 @@ export function exportSceneToSvgString(options: ExportImageOptions): string {
           const pillFg = theme === "dark" ? "#FAFAFA" : "#09090B";
           deferredArrowPills.push(
             `<rect x="${lx - lw / 2}" y="${ly - 10.5}" width="${lw}" height="21" rx="10.5" fill="${pillBg}" stroke="${pillBorder}" stroke-width="1" />`,
-            `<text x="${lx}" y="${ly}" fill="${pillFg}" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central" font-family="${sansFont}">${escapeXml(label)}</text>`,
+            `<text x="${lx}" y="${ly}" fill="${pillFg}" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central" font-family="${getSvgFont("hand")}">${escapeXml(label)}</text>`,
           );
         }
       }
@@ -519,7 +540,7 @@ export function exportSceneToSvgString(options: ExportImageOptions): string {
         )
         .join("");
       parts.push(
-        `<text x="${tx}" y="${startY}" fill="${stroke}" font-size="${el.fontSize}" text-anchor="${anchor}" dominant-baseline="central" font-family="${sansFont}"${transform}>${tspans}</text>`,
+        `<text x="${tx}" y="${startY}" fill="${stroke}" font-size="${el.fontSize}" text-anchor="${anchor}" dominant-baseline="central" font-family="${getSvgFont(el.fontFamily)}"${transform}>${tspans}</text>`,
       );
     }
   }

@@ -6,7 +6,6 @@ import {
   Crosshair,
   Crown,
   Eye,
-  Headphones,
   Link2,
   Lock,
   MessageSquare,
@@ -161,15 +160,14 @@ export function CollabDrawer({
       side="right"
       testId="collab-drawer"
       className="w-88"
-      title="Live Room Studio"
-      subtitle={`${collaborators.length || 1} online · ${localRole === "host" ? "Host controls active" : localRole === "editor" ? "Live Editor" : "View Only"}`}
+      title="Chat"
+      subtitle={`${collaborators.length || 1} in room · ${localRole === "host" ? "Host" : localRole === "editor" ? "Can edit" : "Watch only"}`}
       icon={
         <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-accent)]">
-          <Users className="h-4 w-4" />
+          <MessageSquare className="h-4 w-4" />
         </span>
       }
     >
-      {/* Minimalist Sticky Hairline Tab Switch (Linear / Slack aesthetic — zero box-in-box clutter) */}
       <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center gap-5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 pt-3 text-xs">
         <button
           type="button"
@@ -182,7 +180,7 @@ export function CollabDrawer({
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
-          <span>Room Chat</span>
+          <span>Chat</span>
           {chatMessages.length > 0 && (
             <span className="rounded-full bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums leading-none text-[var(--text-secondary)]">
               {chatMessages.length}
@@ -215,22 +213,20 @@ export function CollabDrawer({
 
       {tab === "chat" ? (
         <div className="flex h-[calc(100vh-286px)] min-h-[220px] flex-col">
-          {/* Borderless Grouped Conversational Stream */}
           <div
             ref={scrollBoxRef}
             className="scrollbar-thin -mx-2 flex-1 overflow-y-auto px-2 pb-2"
           >
             {chatMessages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+              <div className="flex h-full flex-col items-center justify-center px-5 text-center">
                 <div className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-muted)] text-[var(--text-secondary)]">
                   <MessageSquare className="h-4 w-4" />
                 </div>
                 <p className="text-xs font-medium text-[var(--text-primary)]">
-                  No messages in this room yet
+                  No messages yet
                 </p>
-                <p className="mt-1 max-w-[230px] text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  Discuss changes live or select a shape to attach a clickable{" "}
-                  <span className="font-medium text-[var(--text-accent)]">@Node</span> jump tag.
+                <p className="mt-1 max-w-[220px] text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  Say hello, or select a shape on the board to add a shape link.
                 </p>
               </div>
             ) : (
@@ -259,7 +255,6 @@ export function CollabDrawer({
                       isGrouped ? "py-1" : idx === 0 ? "pb-1 pt-0.5" : "mt-2.5 pb-1 pt-1.5"
                     }`}
                   >
-                    {/* Floating Quick Reactions Pill (visible on hover only) */}
                     <div className="pointer-events-none absolute -top-2.5 right-1.5 z-10 flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-0.5 opacity-0 shadow-md transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
                       {QUICK_EMOJIS.map((emoji) => (
                         <button
@@ -301,10 +296,10 @@ export function CollabDrawer({
                           type="button"
                           data-testid={`chat-node-jump-${msg.elementRefId}`}
                           onClick={() => onJumpToElement(msg.elementRefId!)}
-                          className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--accent)]/14 px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-accent)] transition-colors hover:bg-[var(--accent)]/24"
+                          className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--accent)]/14 px-2 py-0.5 text-[11px] font-medium text-[var(--text-accent)] transition-colors hover:bg-[var(--accent)]/24"
                         >
                           <Crosshair className="h-3 w-3 shrink-0" />
-                          @{msg.elementRefLabel || "Canvas Node"}
+                          {msg.elementRefLabel || "Shape link"}
                         </button>
                       )}
 
@@ -343,7 +338,6 @@ export function CollabDrawer({
             </p>
           )}
 
-          {/* Sleek Integrated Pill Composer */}
           <form onSubmit={handleSubmit} className="pt-2">
             {canSendChat ? (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 transition-colors focus-within:border-[var(--border-strong)]">
@@ -364,13 +358,15 @@ export function CollabDrawer({
                       ) : (
                         <Link2 className="h-3 w-3" />
                       )}
-                      {attachSelected ? `Linked @${selectedMeta.label}` : `Pin @${selectedMeta.label}`}
+                      {attachSelected
+                        ? `Shape link: ${selectedMeta.label}`
+                        : `Attach shape link (${selectedMeta.label})`}
                     </button>
                     {attachSelected && (
                       <button
                         type="button"
                         onClick={() => setAttachSelected(false)}
-                        aria-label="Remove pinned shape"
+                        aria-label="Remove shape link"
                         className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         <X className="h-3 w-3" />
@@ -384,7 +380,7 @@ export function CollabDrawer({
                     data-testid="chat-input"
                     value={draft}
                     onChange={(e) => handleDraftChange(e.target.value)}
-                    placeholder="Message room..."
+                    placeholder="Write a message..."
                     className="h-8 flex-1 bg-transparent px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                   />
                   <button
@@ -400,21 +396,20 @@ export function CollabDrawer({
               </div>
             ) : (
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2.5 text-center text-[11px] text-[var(--text-muted)]">
-                Chat is currently paused for guests by the host.
+                Host paused chat for guests.
               </div>
             )}
           </form>
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Hairline Room Lock & Guest Permission Controls */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                Room Permissions
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Room permissions
               </span>
               <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                {isHost ? "Host Control" : "Managed by Host"}
+                {isHost ? "Host controls" : "Managed by host"}
               </span>
             </div>
 
@@ -434,9 +429,7 @@ export function CollabDrawer({
                   ) : (
                     <Unlock className="h-3.5 w-3.5 text-emerald-500" />
                   )}
-                  <span>
-                    {roomPolicy.locked ? "Canvas Locked (Guests View-Only)" : "Canvas Unlocked"}
-                  </span>
+                  <span>Lock board for guests</span>
                 </span>
                 <span
                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
@@ -453,6 +446,32 @@ export function CollabDrawer({
 
               <button
                 type="button"
+                data-testid="host-allow-chat-toggle"
+                disabled={!isHost}
+                onClick={() => onUpdatePolicy({ allowGuestChat: !roomPolicy.allowGuestChat })}
+                className={`flex w-full items-center justify-between py-2.5 text-left text-xs transition-colors ${
+                  !isHost ? "cursor-default opacity-75" : "hover:bg-[var(--bg-muted)]/35"
+                }`}
+              >
+                <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                  <MessageSquare className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <span>Guests can chat</span>
+                </span>
+                <span
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                    roomPolicy.allowGuestChat ? "bg-emerald-500" : "bg-[var(--border-strong)]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                      roomPolicy.allowGuestChat ? "translate-x-4.5" : "translate-x-1"
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <button
+                type="button"
                 data-testid="host-allow-voice-toggle"
                 disabled={!isHost}
                 onClick={() => onUpdatePolicy({ allowGuestVoice: !roomPolicy.allowGuestVoice })}
@@ -461,8 +480,8 @@ export function CollabDrawer({
                 }`}
               >
                 <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                  <Headphones className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <span>Allow Guest Voice Huddle</span>
+                  <Mic className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <span>Guests can use mic</span>
                 </span>
                 <span
                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
@@ -477,38 +496,43 @@ export function CollabDrawer({
                 </span>
               </button>
 
-              <button
-                type="button"
-                data-testid="host-allow-chat-toggle"
-                disabled={!isHost}
-                onClick={() => onUpdatePolicy({ allowGuestChat: !roomPolicy.allowGuestChat })}
-                className={`flex w-full items-center justify-between py-2.5 text-left text-xs transition-colors ${
-                  !isHost ? "cursor-default opacity-75" : "hover:bg-[var(--bg-muted)]/35"
-                }`}
-              >
-                <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                  <MessageSquare className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <span>Allow Guest Room Chat</span>
-                </span>
-                <span
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                    roomPolicy.allowGuestChat ? "bg-emerald-500" : "bg-[var(--border-strong)]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                      roomPolicy.allowGuestChat ? "translate-x-4.5" : "translate-x-1"
-                    }`}
-                  />
-                </span>
-              </button>
+              <div className="flex items-center justify-between gap-2 py-2.5 text-xs">
+                <span className="font-medium text-[var(--text-primary)]">New guests</span>
+                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    data-testid="host-default-role-editor"
+                    disabled={!isHost}
+                    onClick={() => onUpdatePolicy({ defaultGuestRole: "editor" })}
+                    className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                      roomPolicy.defaultGuestRole === "editor"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    } ${!isHost ? "cursor-default opacity-75" : ""}`}
+                  >
+                    Can edit
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="host-default-role-viewer"
+                    disabled={!isHost}
+                    onClick={() => onUpdatePolicy({ defaultGuestRole: "viewer" })}
+                    className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                      roomPolicy.defaultGuestRole === "viewer"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    } ${!isHost ? "cursor-default opacity-75" : ""}`}
+                  >
+                    Watch only
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Hairline Connected Participants Rows */}
           <div>
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-              In Room · {collaborators.length || 1}
+            <p className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+              In room · <span className="tabular-nums">{collaborators.length || 1}</span>
             </p>
             <div className="divide-y divide-[var(--border-subtle)]">
               {collaborators.map((c) => {
@@ -541,12 +565,18 @@ export function CollabDrawer({
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                          <span className="capitalize">{c.role}</span>
+                          <span>
+                            {c.role === "host"
+                              ? "Host"
+                              : c.role === "editor"
+                                ? "Can edit"
+                                : "Watch only"}
+                          </span>
                           {c.inVoice && (
                             <span className="inline-flex items-center gap-1 text-emerald-500">
                               ·{" "}
                               {c.listenOnly ? (
-                                "Listening"
+                                "Listening only"
                               ) : c.isSpeaking ? (
                                 "Speaking"
                               ) : c.isMuted ? (
@@ -565,7 +595,7 @@ export function CollabDrawer({
                         <button
                           type="button"
                           onClick={() => onFollowClient(isFollowing ? null : c.clientId)}
-                          title={isFollowing ? "Stop following" : "Follow viewport"}
+                          title={isFollowing ? "Stop following" : "Follow view"}
                           className={`flex h-7 w-7 items-center justify-center rounded-lg text-[10px] transition-colors ${
                             isFollowing
                               ? "bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
@@ -587,14 +617,14 @@ export function CollabDrawer({
                               }
                               title={
                                 c.role === "editor"
-                                  ? "Demote to View Only"
-                                  : "Promote to Live Editor"
+                                  ? "Switch to watch only"
+                                  : "Allow editing"
                               }
                               className="flex h-7 items-center gap-1 rounded-lg bg-[var(--bg-muted)] px-2 text-[10px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
                             >
                               {c.role === "editor" ? (
                                 <>
-                                  <Eye className="h-3 w-3" /> View
+                                  <Eye className="h-3 w-3" /> Watch
                                 </>
                               ) : (
                                 <>
@@ -608,7 +638,7 @@ export function CollabDrawer({
                                 type="button"
                                 data-testid={`host-mute-${c.clientId}`}
                                 onClick={() => onUpdateMemberRole(c.clientId, { forceMute: true })}
-                                title="Mute participant mic"
+                                title="Mute mic"
                                 className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
                               >
                                 <MicOff className="h-3.5 w-3.5" />

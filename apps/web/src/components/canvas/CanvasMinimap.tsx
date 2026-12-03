@@ -6,10 +6,15 @@ import { getCommonBounds, getElementBounds } from "@/engine";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useViewportStore } from "@/stores/viewportStore";
 import { useUiStore } from "@/stores/uiStore";
+import type { SyncStatus } from "@/lib/collabClient";
 
 export function CanvasMinimap({
+  syncStatus = "local",
+  readOnly = false,
   onOpenShortcuts,
 }: {
+  syncStatus?: SyncStatus;
+  readOnly?: boolean;
   onOpenShortcuts: () => void;
 }) {
   const minimapOpen = useUiStore((s) => s.minimapOpen);
@@ -74,6 +79,22 @@ export function CanvasMinimap({
     ctx.strokeRect(vpX, vpY, vpW, vpH);
   }, [minimapOpen, elements, viewport, theme]);
 
+  const isSavingOk =
+    !readOnly &&
+    (syncStatus === "local" || syncStatus === "saved" || syncStatus === "syncing");
+  const isActivelySyncing = !readOnly && syncStatus === "syncing";
+  const saveLabel = readOnly
+    ? "Not saving (watch only)"
+    : syncStatus === "offline"
+      ? "Not saving — offline"
+      : syncStatus === "connecting"
+        ? "Not saving — connecting..."
+        : syncStatus === "syncing"
+          ? "Saving changes..."
+          : syncStatus === "saved"
+            ? "Saving live"
+            : "Saving on this device";
+
   return (
     <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
       {minimapOpen && (
@@ -100,6 +121,24 @@ export function CanvasMinimap({
           }`}
         >
           <MapIcon className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          data-testid="save-status-indicator"
+          title={saveLabel}
+          aria-label={saveLabel}
+          onClick={(e) => e.currentTarget.blur()}
+          className="t-interactive flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+        >
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              isSavingOk
+                ? isActivelySyncing
+                  ? "animate-pulse bg-emerald-500 ring-2 ring-emerald-500/30"
+                  : "bg-emerald-500 ring-2 ring-emerald-500/25"
+                : "bg-amber-500 ring-2 ring-amber-500/25"
+            }`}
+          />
         </button>
         <button
           type="button"

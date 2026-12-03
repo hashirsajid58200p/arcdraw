@@ -13,7 +13,9 @@ const BINDABLE_TYPES = new Set<CanvasElement["type"]>([
 ]);
 
 export function isBindableElement(el: CanvasElement): boolean {
-  return !el.isDeleted && BINDABLE_TYPES.has(el.type);
+  if (el.isDeleted) return false;
+  if (el.type === "text" && el.containerId) return false;
+  return BINDABLE_TYPES.has(el.type);
 }
 
 export function findBindingTarget(
@@ -199,6 +201,64 @@ export function syncBoundTextPositions(
       height: container.height,
       angle: container.angle,
     });
+  });
+
+  return dirty ? next : elements;
+}
+
+/** Remove dangling bindings, boundElements refs, and frameId links pointing to deleted elements. */
+export function cleanupBindingsAfterDeletion(
+  elements: CanvasElement[],
+  deletedIds: Set<string>,
+): CanvasElement[] {
+  if (deletedIds.size === 0) return elements;
+  let dirty = false;
+
+  const next = elements.map((el) => {
+    if (el.isDeleted) return el;
+
+    let updated = el;
+    let changed = false;
+
+    if (
+      (updated.type === "arrow" || updated.type === "line") &&
+      ((updated.startBinding && deletedIds.has(updated.startBinding.elementId)) ||
+        (updated.endBinding && deletedIds.has(updated.endBinding.elementId)))
+    ) {
+      updated = {
+        ...updated,
+        startBinding:
+          updated.startBinding && deletedIds.has(updated.startBinding.elementId)
+            ? null
+            : updated.startBinding,
+        endBinding:
+          updated.endBinding && deletedIds.has(updated.endBinding.elementId)
+            ? null
+            : updated.endBinding,
+      };
+      changed = true;
+    }
+
+    if (updated.boundElements && updated.boundElements.some((b) => deletedIds.has(b.id))) {
+      const remaining = updated.boundElements.filter((b) => !deletedIds.has(b.id));
+      updated = {
+        ...updated,
+        boundElements: remaining.length > 0 ? remaining : null,
+      };
+      changed = true;
+    }
+
+    if (updated.frameId && deletedIds.has(updated.frameId)) {
+      updated = {
+        ...updated,
+        frameId: null,
+      };
+      changed = true;
+    }
+
+    if (!changed) return el;
+    dirty = true;
+    return bumpElementVersion(updated);
   });
 
   return dirty ? next : elements;

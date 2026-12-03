@@ -1,4 +1,13 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+@font-face {
+  font-family: "Virgil";
+  src: url("/fonts/Virgil-Regular.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   /* Uniform Pure White surfaces across all views + prominent crisp outlines */
@@ -96,11 +105,23 @@
 
   --font-sans: var(--font-sans-display), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
-  --font-hand: var(--font-caveat), cursive;
+  --font-hand: "Virgil", var(--font-caveat), cursive;
 }
 
 .bg-editorial-frame {
   background: var(--bg-editorial-frame);
+}
+
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overflow-x: hidden;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -123,6 +144,12 @@ body {
 
 .t-interactive:active {
   transform: scale(0.97);
+}
+
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }
 
 .t-dropdown {

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Layers, Lock, Plus, Trash2, Type as TypeIcon, Unlock } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type {
   ArrowElement,
   CanvasElement,
@@ -16,6 +17,7 @@ import {
   addMindmapSibling,
   applyElementStyle,
   bumpElementVersion,
+  cleanupBindingsAfterDeletion,
   computeEdgeAnchorPoint,
   computeMoveSnaps,
   createElement,
@@ -381,6 +383,20 @@ export function InteractiveCanvas({
     textEditor,
   ]);
 
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    let cancelled = false;
+    void document.fonts
+      .load('500 18px "Virgil"')
+      .then(() => {
+        if (!cancelled) scheduleRenderRef.current();
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const commitTextEditor = useCallback(() => {
     const active = textEditorRef.current;
     if (!active || isCommittingTextRef.current) return;
@@ -533,7 +549,7 @@ export function InteractiveCanvas({
   const openTextEditorForElement = useCallback(
     (el: CanvasElement) => {
       const st = useCanvasStore.getState();
-      if (st.readOnly) return;
+      if (st.readOnly || el.locked) return;
 
       if (el.type === "text") {
         activateTextEditor(
@@ -744,6 +760,19 @@ export function InteractiveCanvas({
         onSceneCommitted?.(useCanvasStore.getState().elements);
         return;
       }
+      if (mod && !e.shiftKey && key === "y") {
+        e.preventDefault();
+        st.redo();
+        onSceneCommitted?.(useCanvasStore.getState().elements);
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && key === "a") {
+        e.preventDefault();
+        linearEditIdRef.current = null;
+        st.selectAllOnActivePage();
+        scheduleRenderRef.current();
+        return;
+      }
       if (mod && key === "d") {
         e.preventDefault();
         st.duplicateSelected();
@@ -768,8 +797,10 @@ export function InteractiveCanvas({
       if (mod && e.altKey && key === "v" && st.copiedStyle) {
         e.preventDefault();
         const styled = applyElementStyle(st.elements, st.selectedIds, st.copiedStyle);
-        st.setElements(styled, true);
-        onSceneCommitted?.(styled);
+        if (styled.some((el, i) => el !== st.elements[i])) {
+          st.setElements(styled, true);
+          onSceneCommitted?.(styled);
+        }
         return;
       }
       if (mod && key === "g") {
@@ -787,7 +818,11 @@ export function InteractiveCanvas({
       }
       if (e.key === "Tab" || e.key === "Enter") {
         const selectedMindmap = st.elements.find(
-          (el) => st.selectedIds.includes(el.id) && el.type === "mindmap-node" && !el.isDeleted,
+          (el) =>
+            st.selectedIds.includes(el.id) &&
+            el.type === "mindmap-node" &&
+            !el.isDeleted &&
+            !el.locked,
         );
         if (selectedMindmap) {
           e.preventDefault();
@@ -806,7 +841,13 @@ export function InteractiveCanvas({
           const singleEl = st.elements.find(
             (el) => el.id === st.selectedIds[0] && !el.isDeleted,
           );
-          if (singleEl && singleEl.type !== "image" && singleEl.type !== "frame" && singleEl.type !== "freedraw") {
+          if (
+            singleEl &&
+            !singleEl.locked &&
+            singleEl.type !== "image" &&
+            singleEl.type !== "frame" &&
+            singleEl.type !== "freedraw"
+          ) {
             e.preventDefault();
             openTextEditorForElement(singleEl);
             return;
@@ -815,7 +856,25 @@ export function InteractiveCanvas({
       }
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
+        linearEditIdRef.current = null;
         st.deleteSelected();
+        onSceneCommitted?.(useCanvasStore.getState().elements);
+        return;
+      }
+      if (
+        !mod &&
+        !e.altKey &&
+        st.selectedIds.length > 0 &&
+        (e.key === "ArrowUp" ||
+          e.key === "ArrowDown" ||
+          e.key === "ArrowLeft" ||
+          e.key === "ArrowRight")
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        st.nudgeSelected(dx, dy);
         onSceneCommitted?.(useCanvasStore.getState().elements);
         return;
       }
@@ -960,10 +1019,11 @@ export function InteractiveCanvas({
       }
 
       if (st.activeTool === "text") {
-        // Clicking an existing editable shape/text with Text tool edits that element (Excalidraw parity)
+        // Clicking an existing unlocked editable shape/text with Text tool edits that element (Excalidraw parity)
         const hit = pickSelectElementAtPoint(pageElements, sx, sy, vp.zoom);
         if (
           hit &&
+          !hit.locked &&
           hit.type !== "image" &&
           hit.type !== "frame" &&
           hit.type !== "freedraw" &&
@@ -1074,8 +1134,10 @@ export function InteractiveCanvas({
           linearEditIdRef.current = null;
         }
 
-        // Check 4-side quick-connector pull dots first on single-selected shape
-        const selectedEls = st.elements.filter((el) => !el.isDeleted && st.selectedIds.includes(el.id));
+        // Check 4-side quick-connector pull dots first on single-selected unlocked shape
+        const selectedEls = pageElements.filter(
+          (el) => !el.isDeleted && st.selectedIds.includes(el.id),
+        );
         if (selectedEls.length === 1) {
           const single = selectedEls[0]!;
           const connectorDot = hitTestQuickConnector(single, sx, sy, vp.zoom);
@@ -1110,8 +1172,9 @@ export function InteractiveCanvas({
           }
         }
 
-        // Check transform handles on current selection
-        const common = getCommonBounds(selectedEls);
+        // Check transform handles on current unlocked selection
+        const anyUnlockedSelected = selectedEls.some((el) => !el.locked);
+        const common = anyUnlockedSelected ? getCommonBounds(selectedEls) : null;
         if (common) {
           const single = selectedEls.length === 1 ? selectedEls[0]! : null;
           const box = single ? getElementRawBounds(single) : common;
@@ -1159,7 +1222,7 @@ export function InteractiveCanvas({
           let targetIds = [hit.id];
           if (hit.groupIds.length > 0) {
             const topGroup = hit.groupIds[hit.groupIds.length - 1]!;
-            targetIds = st.elements
+            targetIds = pageElements
               .filter((el) => !el.isDeleted && el.groupIds.includes(topGroup))
               .map((el) => el.id);
           }
@@ -1176,11 +1239,26 @@ export function InteractiveCanvas({
             nextSelected = targetIds;
           }
 
+          if (linearEditIdRef.current && !nextSelected.includes(linearEditIdRef.current)) {
+            linearEditIdRef.current = null;
+          }
           st.setSelectedIds(nextSelected);
+
+          const hasMovable = pageElements.some(
+            (el) => !el.isDeleted && nextSelected.includes(el.id) && !el.locked,
+          );
+          if (!hasMovable) {
+            return;
+          }
+
           const expandedMoveSet = new Set(nextSelected);
-          // Move bound text along with its container
-          for (const el of st.elements) {
+          // Move bound text & unlocked frame children along with their container
+          for (const el of pageElements) {
+            if (el.isDeleted || el.locked) continue;
             if (el.type === "text" && el.containerId && expandedMoveSet.has(el.containerId)) {
+              expandedMoveSet.add(el.id);
+            }
+            if (el.frameId && expandedMoveSet.has(el.frameId)) {
               expandedMoveSet.add(el.id);
             }
           }
@@ -1195,6 +1273,7 @@ export function InteractiveCanvas({
           return;
         }
 
+        linearEditIdRef.current = null;
         if (!e.shiftKey) st.setSelectedIds([]);
         dragRef.current = { kind: "marquee", startX: sx, startY: sy };
         return;
@@ -1306,11 +1385,16 @@ export function InteractiveCanvas({
           const selectedEls = pageEls.filter(
             (el) => !el.isDeleted && st.selectedIds.includes(el.id),
           );
-          if (selectedEls.length === 1 && hitTestQuickConnector(selectedEls[0]!, sx, sy, vp.zoom)) {
+          const anyUnlockedSelected = selectedEls.some((el) => !el.locked);
+          if (
+            selectedEls.length === 1 &&
+            anyUnlockedSelected &&
+            hitTestQuickConnector(selectedEls[0]!, sx, sy, vp.zoom)
+          ) {
             setCursorStyle("crosshair");
             return;
           }
-          const common = getCommonBounds(selectedEls);
+          const common = anyUnlockedSelected ? getCommonBounds(selectedEls) : null;
           if (common) {
             const single = selectedEls.length === 1 ? selectedEls[0]! : null;
             const box = single ? getElementRawBounds(single) : common;
@@ -1329,7 +1413,7 @@ export function InteractiveCanvas({
               return;
             }
           }
-          setCursorStyle(hit ? "move" : "default");
+          setCursorStyle(hit && !hit.locked ? "move" : "default");
         }
         return;
       }
@@ -1359,8 +1443,25 @@ export function InteractiveCanvas({
         const maxX = Math.max(drag.startX, sx);
         const maxY = Math.max(drag.startY, sy);
         marqueeRef.current = { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
-        const inside = getElementsInMarquee(st.elements, marqueeRef.current);
-        st.setSelectedIds(inside.map((el) => el.id));
+        const pageEls = st.elements.filter(
+          (el) => !el.isDeleted && (el.pageId ?? "page-1") === st.activePageId,
+        );
+        const inside = getElementsInMarquee(pageEls, marqueeRef.current);
+        // Prefer unlocked items when marquee covers unlocked + locked together (Excalidraw parity)
+        const unlockedInside = inside.filter((el) => !el.locked);
+        const picked = unlockedInside.length > 0 ? unlockedInside : inside;
+        const expandedIds = new Set(picked.map((el) => el.id));
+        for (const el of picked) {
+          if (el.groupIds.length > 0) {
+            const topGroup = el.groupIds[el.groupIds.length - 1]!;
+            for (const member of pageEls) {
+              if (member.groupIds.includes(topGroup)) {
+                expandedIds.add(member.id);
+              }
+            }
+          }
+        }
+        st.setSelectedIds(Array.from(expandedIds));
         scheduleRenderRef.current();
         return;
       }
@@ -1376,6 +1477,7 @@ export function InteractiveCanvas({
         const snapped = computeMoveSnaps(moving, drag.snapshot, rawDx, rawDy, vp.zoom, {
           gridSnap: e.altKey,
           gridSize: st.appState.gridSize,
+          activePageId: st.activePageId,
         });
         snapGuidesRef.current = snapped.guides;
 
@@ -1499,7 +1601,12 @@ export function InteractiveCanvas({
 
       if (drag.kind === "erase") {
         for (const el of st.elements) {
-          if (!el.isDeleted && hitTestElement(el, sx, sy, vp.zoom)) {
+          if (
+            !el.isDeleted &&
+            !el.locked &&
+            (el.pageId ?? "page-1") === st.activePageId &&
+            hitTestElement(el, sx, sy, vp.zoom)
+          ) {
             drag.erasedIds.add(el.id);
           }
         }
@@ -1523,8 +1630,13 @@ export function InteractiveCanvas({
       const st = useCanvasStore.getState();
 
       if (drag.kind === "move" || drag.kind === "resize" || drag.kind === "rotate" || drag.kind === "edit-linear-point") {
-        st.pushHistorySnapshot(drag.snapshot);
-        onSceneCommitted?.(useCanvasStore.getState().elements);
+        const changed =
+          st.elements.length !== drag.snapshot.length ||
+          st.elements.some((el, idx) => el !== drag.snapshot[idx]);
+        if (changed) {
+          st.pushHistorySnapshot(drag.snapshot);
+          onSceneCommitted?.(useCanvasStore.getState().elements);
+        }
       } else if (drag.kind === "create-shape") {
         const created = st.elements.find((el) => el.id === drag.elementId);
         let finalCreated = created;
@@ -1576,12 +1688,23 @@ export function InteractiveCanvas({
           onLaserTrail?.(trail);
         }
       } else if (drag.kind === "erase" && drag.erasedIds.size > 0) {
-        const next = st.elements.map((el) =>
-          drag.erasedIds.has(el.id) ? bumpElementVersion({ ...el, isDeleted: true }) : el,
-        );
-        st.replaceElementsTransient(next);
-        st.pushHistorySnapshot(drag.snapshot);
-        onSceneCommitted?.(next);
+        const deletedIds = new Set<string>();
+        const marked = st.elements.map((el) => {
+          if (el.isDeleted || el.locked) return el;
+          const hitErased =
+            drag.erasedIds.has(el.id) ||
+            (el.type === "text" && el.containerId != null && drag.erasedIds.has(el.containerId));
+          if (!hitErased) return el;
+          deletedIds.add(el.id);
+          return bumpElementVersion({ ...el, isDeleted: true });
+        });
+        if (deletedIds.size > 0) {
+          const cleaned = cleanupBindingsAfterDeletion(marked, deletedIds);
+          st.replaceElementsTransient(cleaned);
+          st.setSelectedIds(st.selectedIds.filter((id) => !deletedIds.has(id)));
+          st.pushHistorySnapshot(drag.snapshot);
+          onSceneCommitted?.(cleaned);
+        }
       }
 
       scheduleRenderRef.current();
@@ -1595,6 +1718,7 @@ export function InteractiveCanvas({
 
       const pageEls = st.elements.filter((el) => (el.pageId ?? "page-1") === st.activePageId);
       const hit = getElementAtPoint(pageEls, sx, sy, vp.zoom, true);
+      if (hit?.locked) return;
       if (hit && ((hit.type === "arrow" && e.altKey) || hit.type === "line")) {
         linearEditIdRef.current = hit.id;
         st.setSelectedIds([hit.id]);
@@ -1630,6 +1754,19 @@ export function InteractiveCanvas({
       e.preventDefault();
       const vp = getViewportSnapshot();
       const [sx, sy] = screenToScene(e.clientX, e.clientY, vp);
+      const st = useCanvasStore.getState();
+      const pageEls = st.elements.filter(
+        (el) => !el.isDeleted && (el.pageId ?? "page-1") === st.activePageId,
+      );
+      const hit = pickSelectElementAtPoint(pageEls, sx, sy, vp.zoom);
+      if (hit && !st.selectedIds.includes(hit.id)) {
+        if (hit.groupIds.length > 0) {
+          const topGroup = hit.groupIds[hit.groupIds.length - 1]!;
+          st.setSelectedIds(pageEls.filter((el) => el.groupIds.includes(topGroup)).map((el) => el.id));
+        } else {
+          st.setSelectedIds([hit.id]);
+        }
+      }
       onContextMenu?.({ x: e.clientX, y: e.clientY, sceneX: sx, sceneY: sy });
     };
 
@@ -1717,7 +1854,7 @@ export function InteractiveCanvas({
     const winW = window.innerWidth;
     const winH = window.innerHeight;
     const centerX = (sMinX + sMaxX) / 2;
-    const clampedX = Math.max(170, Math.min(winW - 170, centerX));
+    const clampedX = Math.max(210, Math.min(winW - 210, centerX));
     // Float cleanly 14px ABOVE the shape; flip cleanly BELOW if near the top toolbar
     const aboveTop = sMinY - 52;
     const placeBelow = aboveTop < 78 && sMaxY + 56 < winH - 70;
@@ -1806,7 +1943,7 @@ export function InteractiveCanvas({
               fontSize: `${textEditor.fontSize * viewport.zoom}px`,
               fontFamily:
                 textEditor.fontFamily === "hand"
-                  ? '"Caveat", cursive'
+                  ? '"Virgil", "Caveat", cursive'
                   : textEditor.fontFamily === "mono"
                     ? '"JetBrains Mono", monospace'
                     : '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
@@ -1932,82 +2069,331 @@ export function InteractiveCanvas({
       )}
 
       {/* Object-Anchored Contextual Floating Selection Bar */}
-      {!hideSelectionBar && !readOnly && !textEditor && selectedIds.length > 0 && selectionBarPos && (
-        <div
-          data-testid="selection-quick-bar"
-          style={{
-            left: `${selectionBarPos.left}px`,
-            top: `${selectionBarPos.top}px`,
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed z-20 flex h-10 -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/95 px-1.5 text-xs shadow-[var(--shadow-popover)] backdrop-blur-md"
-        >
-          {selectedElements.length === 1 &&
-            selectedElements[0] &&
-            selectedElements[0].type !== "image" &&
-            selectedElements[0].type !== "frame" &&
-            selectedElements[0].type !== "freedraw" && (
+      {!hideSelectionBar && !readOnly && !textEditor && selectedIds.length > 0 && selectionBarPos && (() => {
+        const anyLocked = selectedElements.some((el) => el.locked);
+        const allLocked =
+          selectedElements.length > 0 && selectedElements.every((el) => el.locked);
+        const primarySel = selectedElements[0];
+        const selStroke = primarySel?.strokeColor ?? "#09090B";
+        const selBg = primarySel?.backgroundColor ?? "transparent";
+        const selWidth = primarySel?.strokeWidth ?? 2;
+        const selFillStyle = primarySel?.fillStyle ?? "solid";
+        const selRoughness = primarySel?.roughness ?? 1;
+        const showFillControl = selectedElements.some(
+          (el) => el.type !== "line" && el.type !== "arrow" && el.type !== "freedraw" && el.type !== "text",
+        );
+
+        const patchSelectionStyle = (patch: Partial<CanvasElement>) => {
+          const st = useCanvasStore.getState();
+          const defaultsPatch: Record<string, unknown> = {};
+          if (patch.strokeColor !== undefined) defaultsPatch.currentItemStrokeColor = patch.strokeColor;
+          if (patch.backgroundColor !== undefined) defaultsPatch.currentItemBackgroundColor = patch.backgroundColor;
+          if (patch.strokeWidth !== undefined) defaultsPatch.currentItemStrokeWidth = patch.strokeWidth;
+          if (patch.fillStyle !== undefined) defaultsPatch.currentItemFillStyle = patch.fillStyle;
+          if (patch.roughness !== undefined) defaultsPatch.currentItemRoughness = patch.roughness;
+          st.updateAppState(defaultsPatch);
+
+          const selSet = new Set(st.selectedIds);
+          let changed = false;
+          const next = st.elements.map((el) => {
+            if (el.isDeleted || el.locked) return el;
+            const matches =
+              selSet.has(el.id) ||
+              (el.type === "text" && el.containerId != null && selSet.has(el.containerId));
+            if (!matches) return el;
+            changed = true;
+            return bumpElementVersion({ ...el, ...patch } as CanvasElement);
+          });
+          if (changed) {
+            st.setElements(next, true);
+            onSceneCommitted?.(next);
+          }
+        };
+
+        if (allLocked) {
+          return (
+            <div
+              data-testid="selection-quick-bar"
+              style={{
+                left: `${selectionBarPos.left}px`,
+                top: `${selectionBarPos.top}px`,
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto fixed z-20 flex h-10 -translate-x-1/2 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/95 px-2 text-xs shadow-[var(--shadow-popover)] backdrop-blur-md"
+            >
               <button
                 type="button"
-                title="Edit Label (Enter)"
-                onClick={() => openTextEditorForElement(selectedElements[0]!)}
+                data-testid="quick-unlock-btn"
+                title="Unlock selection (⌘⇧L)"
+                onClick={() => {
+                  useCanvasStore.getState().toggleLockSelected();
+                  onSceneCommitted?.(useCanvasStore.getState().elements);
+                }}
+                className="t-interactive inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 font-medium text-[var(--text-accent)] hover:bg-[var(--bg-active-tool)]"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                Unlock
+              </button>
+              <span className="h-4 w-px bg-[var(--border-subtle)]" />
+              <button
+                type="button"
+                title="Duplicate unlocked copy (⌘D)"
+                onClick={() => {
+                  useCanvasStore.getState().duplicateSelected();
+                  onSceneCommitted?.(useCanvasStore.getState().elements);
+                }}
                 className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
               >
-                <TypeIcon className="h-3.5 w-3.5" />
-                Edit
+                <Copy className="h-3.5 w-3.5" />
               </button>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            data-testid="selection-quick-bar"
+            style={{
+              left: `${selectionBarPos.left}px`,
+              top: `${selectionBarPos.top}px`,
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto fixed z-20 flex h-10 -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/95 px-1.5 text-xs shadow-[var(--shadow-popover)] backdrop-blur-md"
+          >
+            {/* Quick Stroke Color & Width */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  title="Stroke color & width"
+                  data-testid="quick-stroke-trigger"
+                  className="t-interactive flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--bg-muted)]"
+                >
+                  <span
+                    className="h-4 w-4 rounded-full border border-[var(--border-strong)]"
+                    style={{ backgroundColor: resolveThemeColor(selStroke, theme) }}
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="start" className="w-48 space-y-2.5 p-2.5">
+                <div>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Stroke
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    {["#09090B", "#EB9B16", "#059669", "#2563EB", "#E11D48"].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => patchSelectionStyle({ strokeColor: hex })}
+                        style={{ backgroundColor: resolveThemeColor(hex, theme) }}
+                        className={`h-5.5 w-5.5 rounded-md border transition hover:scale-110 ${
+                          selStroke === hex
+                            ? "border-transparent ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-elevated)]"
+                            : "border-[var(--border-strong)]"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Width
+                  </p>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([1, 2, 4] as const).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => patchSelectionStyle({ strokeWidth: w })}
+                        className={`h-7 rounded-md border text-[10px] font-medium tabular-nums ${
+                          selWidth === w
+                            ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                        }`}
+                      >
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1">
+                  {[
+                    { label: "Clean", val: 0 },
+                    { label: "Sketch", val: 1 },
+                  ].map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => patchSelectionStyle({ roughness: item.val })}
+                      className={`h-7 rounded-md border text-[10px] font-medium ${
+                        selRoughness === item.val
+                          ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
+                          : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {/* Quick Background Fill */}
+            {showFillControl && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    title="Fill color"
+                    data-testid="quick-fill-trigger"
+                    className="t-interactive flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--bg-muted)]"
+                  >
+                    <span
+                      className="h-4 w-4 rounded-md border border-[var(--border-strong)]"
+                      style={
+                        selBg === "transparent"
+                          ? {
+                              backgroundImage:
+                                theme === "dark"
+                                  ? "linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%), linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%)"
+                                  : "linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%), linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%)",
+                              backgroundSize: "6px 6px",
+                              backgroundPosition: "0 0, 3px 3px",
+                            }
+                          : { backgroundColor: resolveThemeColor(selBg, theme) }
+                      }
+                    />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="w-48 space-y-2.5 p-2.5">
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Fill
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      {["transparent", "#FEF3C7", "#ECFDF5", "#EFF6FF", "#FFE4E6"].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => patchSelectionStyle({ backgroundColor: hex })}
+                          style={
+                            hex === "transparent"
+                              ? {
+                                  backgroundImage:
+                                    theme === "dark"
+                                      ? "linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%), linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%)"
+                                      : "linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%), linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%)",
+                                  backgroundSize: "6px 6px",
+                                  backgroundPosition: "0 0, 3px 3px",
+                                }
+                              : { backgroundColor: resolveThemeColor(hex, theme) }
+                          }
+                          className={`h-5.5 w-5.5 rounded-md border transition hover:scale-110 ${
+                            selBg === hex
+                              ? "border-transparent ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-elevated)]"
+                              : "border-[var(--border-strong)]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1">
+                    {([
+                      ["solid", "Solid"],
+                      ["hachure", "Hatch"],
+                    ] as const).map(([fs, label]) => (
+                      <button
+                        key={fs}
+                        type="button"
+                        onClick={() => patchSelectionStyle({ fillStyle: fs })}
+                        className={`h-7 rounded-md border text-[10px] font-medium ${
+                          selFillStyle === fs
+                            ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
             )}
-          <button
-            type="button"
-            title="Duplicate (⌘D)"
-            onClick={() => {
-              useCanvasStore.getState().duplicateSelected();
-              onSceneCommitted?.(useCanvasStore.getState().elements);
-            }}
-            className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Duplicate</span>
-          </button>
-          <button
-            type="button"
-            title="Bring to front"
-            onClick={() => {
-              useCanvasStore.getState().reorderSelectedZIndex("front");
-              onSceneCommitted?.(useCanvasStore.getState().elements);
-            }}
-            className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
-          >
-            <Layers className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            title="Lock / Unlock"
-            onClick={() => {
-              useCanvasStore.getState().toggleLockSelected();
-              onSceneCommitted?.(useCanvasStore.getState().elements);
-            }}
-            className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
-          >
-            {elements.some((el) => selectedIds.includes(el.id) && el.locked) ? (
-              <Unlock className="h-3.5 w-3.5" />
-            ) : (
-              <Lock className="h-3.5 w-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            title="Delete (Del)"
-            onClick={() => {
-              useCanvasStore.getState().deleteSelected();
-              onSceneCommitted?.(useCanvasStore.getState().elements);
-            }}
-            className="t-interactive inline-flex h-8 items-center rounded-lg px-2 text-red-500 hover:bg-red-500/10"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+
+            <span className="mx-0.5 h-4 w-px bg-[var(--border-subtle)]" />
+
+            {selectedElements.length === 1 &&
+              selectedElements[0] &&
+              selectedElements[0].type !== "image" &&
+              selectedElements[0].type !== "frame" &&
+              selectedElements[0].type !== "freedraw" && (
+                <button
+                  type="button"
+                  title="Edit Label (Enter)"
+                  onClick={() => openTextEditorForElement(selectedElements[0]!)}
+                  className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+                >
+                  <TypeIcon className="h-3.5 w-3.5" />
+                  Edit
+                </button>
+              )}
+            <button
+              type="button"
+              title="Duplicate (⌘D)"
+              onClick={() => {
+                useCanvasStore.getState().duplicateSelected();
+                onSceneCommitted?.(useCanvasStore.getState().elements);
+              }}
+              className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Bring to front"
+              onClick={() => {
+                useCanvasStore.getState().reorderSelectedZIndex("front");
+                onSceneCommitted?.(useCanvasStore.getState().elements);
+              }}
+              className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+            >
+              <Layers className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="quick-lock-btn"
+              title={anyLocked ? "Unlock selection (⌘⇧L)" : "Lock selection (⌘⇧L)"}
+              onClick={() => {
+                useCanvasStore.getState().toggleLockSelected();
+                onSceneCommitted?.(useCanvasStore.getState().elements);
+              }}
+              className="t-interactive inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+            >
+              {anyLocked ? (
+                <Unlock className="h-3.5 w-3.5" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="quick-delete-btn"
+              title="Delete (Del)"
+              onClick={() => {
+                useCanvasStore.getState().deleteSelected();
+                onSceneCommitted?.(useCanvasStore.getState().elements);
+              }}
+              className="t-interactive inline-flex h-8 items-center rounded-lg px-2 text-red-500 hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Calm studio empty-canvas hint pointing cleanly toward Left Vertical Drafting Rail */}
       {activePageVisibleCount === 0 && !textEditor && (
