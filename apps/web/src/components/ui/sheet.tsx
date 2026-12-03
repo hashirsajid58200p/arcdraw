@@ -15,8 +15,10 @@ export function StudioSidePanel({
   title,
   subtitle,
   icon,
+  headerActions,
   testId,
   className,
+  bodyClassName,
   children,
 }: {
   open: boolean;
@@ -25,8 +27,10 @@ export function StudioSidePanel({
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   icon?: React.ReactNode;
+  headerActions?: React.ReactNode;
   testId?: string;
   className?: string;
+  bodyClassName?: string;
   children: React.ReactNode;
 }) {
   useEffect(() => {
@@ -68,17 +72,22 @@ export function StudioSidePanel({
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close panel"
-          className="t-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className="t-interactive flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto p-4">{children}</div>
+      <div className={cn("scrollbar-thin flex-1 overflow-y-auto p-4", bodyClassName)}>
+        {children}
+      </div>
     </aside>
   );
 }

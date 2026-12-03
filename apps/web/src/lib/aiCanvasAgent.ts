@@ -24,14 +24,13 @@ export interface AgentTurnResult {
 
 function buildSystemPrompt(theme: "light" | "dark"): string {
   return [
-    "You are Arcdraw AI, an autonomous canvas engineering assistant inside an infinite whiteboard.",
-    `Active canvas theme: ${theme}.`,
-    "You have real tools that inspect, draw, connect, organize, update, and delete shapes directly on the user's canvas.",
-    "Guidelines:",
-    "1. When the user asks to create a diagram, flowchart, architecture, mindmap, or wireframe, prefer `create_structured_diagram` (for fast zero-overlap auto-layout) or `create_elements` + `connect_elements` + `fit_viewport`.",
-    "2. Call `get_canvas_state` first when asked to explain, modify, organize, or add alongside existing shapes.",
-    "3. Keep labels short, crisp, and readable inside shapes (2-5 words).",
-    "4. After executing your tools, write a concise 1-3 sentence summary of what you built or answered.",
+    "You are an assistant inside Arcdraw, an infinite whiteboard canvas.",
+    `Canvas theme: ${theme}.`,
+    "Use your canvas tools directly to create, connect, organize, update, and inspect elements.",
+    "Rules:",
+    "1. For diagrams, architectures, flows, or mindmaps, call `create_structured_diagram` directly (5-9 crisp nodes, short 2-4 word node labels, 1-2 word edge labels like 'HTTP', 'Events', 'Cache', 'Read/Write', with `direction: 'LR'` or `'TB'`).",
+    "2. Call `get_canvas_state` first when modifying, organizing, or adding beside existing canvas shapes.",
+    "3. Keep final text replies concise (1-2 sentences) summarizing what changed.",
   ].join("\n");
 }
 
@@ -74,7 +73,7 @@ export async function runCanvasAiAgent(input: {
   let finalReply = "";
 
   for (let step = 0; step < 6; step += 1) {
-    let res: { text: string; toolCalls: ToolCallPart[] };
+    let res: { text: string; toolCalls: ToolCallPart[]; rawParts?: unknown[] };
     try {
       res = await sendProviderToolChat({
         provider: input.provider,
@@ -104,6 +103,7 @@ export async function runCanvasAiAgent(input: {
       role: "assistant",
       content: res.text,
       toolCalls: calls,
+      rawParts: res.rawParts,
     });
 
     for (const tc of calls) {

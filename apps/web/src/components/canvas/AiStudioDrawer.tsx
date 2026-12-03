@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  CheckCircle2,
-  KeyRound,
+  Check,
   Loader2,
   RotateCcw,
   Send,
   Settings,
-  Wrench,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { CanvasElement } from "@unamed/shared";
 import { AiProviderConfigPanel } from "@/components/ai/AiProviderConfigPanel";
@@ -24,6 +23,7 @@ import {
   type StoredAiConfig,
 } from "@/lib/aiKeyVault";
 import { AI_PROVIDERS } from "@/lib/aiProviders";
+import { cn } from "@/lib/utils";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useUiStore } from "@/stores/uiStore";
 import { useViewportStore } from "@/stores/viewportStore";
@@ -36,10 +36,10 @@ interface DrawerChatTurn {
 }
 
 const STARTER_PROMPTS = [
-  "Build an event-driven checkout architecture with Gateway, Kafka, Redis, and Postgres",
-  "Create a user auth & JWT session flowchart with error branches",
-  "Organize my sticky notes into clean labeled frames",
-  "Inspect the current board and suggest improvements",
+  "Event-driven checkout architecture with Gateway, Kafka, Redis, Postgres",
+  "User authentication & JWT refresh flowchart with error paths",
+  "Group sticky notes into clean labeled frames",
+  "Inspect the current board and suggest layout fixes",
 ] as const;
 
 export function AiStudioDrawer({
@@ -63,6 +63,7 @@ export function AiStudioDrawer({
   const [liveTraces, setLiveTraces] = useState<AgentToolTrace[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const refreshVault = () => {
     void loadAiVaultConfig().then(({ meta, apiKey: key }) => {
@@ -76,6 +77,13 @@ export function AiStudioDrawer({
     window.addEventListener(AI_CONFIG_UPDATED_EVENT, refreshVault);
     return () => window.removeEventListener(AI_CONFIG_UPDATED_EVENT, refreshVault);
   }, [open]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [turns, liveTraces, loading, errorMsg]);
 
   if (!open) return null;
 
@@ -92,7 +100,7 @@ export function AiStudioDrawer({
 
     if (!isConfigured || !vaultMeta) {
       setShowConfig(true);
-      setErrorMsg("Connect your own LLM API key and pick a model first.");
+      setErrorMsg("Connect your API key and select a model first.");
       return;
     }
 
@@ -101,13 +109,11 @@ export function AiStudioDrawer({
       role: "user",
       content: cleanPrompt,
     };
-    const nextHistory = [...turns, userTurn];
-    setTurns(nextHistory);
+    setTurns((prev) => [...prev, userTurn]);
     setPrompt("");
     setLiveTraces([]);
     setErrorMsg(null);
     setLoading(true);
-    onStatus?.("AI agent working on canvas...");
 
     const touchedIds: string[] = [];
     try {
@@ -129,9 +135,18 @@ export function AiStudioDrawer({
           getActivePageId: () => useCanvasStore.getState().activePageId,
           getAppState: () => useCanvasStore.getState().appState as unknown as Record<string, unknown>,
           onFitBounds: (bounds) => {
-            useViewportStore
-              .getState()
-              .setViewport(zoomToFitBounds(bounds, window.innerWidth, window.innerHeight, 96));
+            const leftReserve = 84;
+            const rightReserve = window.innerWidth >= 640 ? 416 : 24;
+            const availW = Math.max(240, window.innerWidth - leftReserve - rightReserve);
+            const availH = Math.max(260, window.innerHeight - 136);
+            const vp = zoomToFitBounds(bounds, availW, availH, 32);
+            const centerX = bounds.minX + bounds.width / 2;
+            const targetCenterX = leftReserve + availW / 2;
+            useViewportStore.getState().setViewport({
+              zoom: vp.zoom,
+              scrollX: targetCenterX / vp.zoom - centerX,
+              scrollY: vp.scrollY + 32 / vp.zoom,
+            });
           },
           refMap: new Map(),
           touchedIds,
@@ -150,14 +165,8 @@ export function AiStudioDrawer({
           traces: result.toolTraces,
         },
       ]);
-      onStatus?.(
-        result.toolTraces.length > 0
-          ? `AI ran ${result.toolTraces.length} canvas action${result.toolTraces.length === 1 ? "" : "s"}`
-          : "AI reply ready",
-      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI request failed.");
-      onStatus?.("AI request failed");
+      setErrorMsg(err instanceof Error ? err.message : "Request failed.");
     } finally {
       setLoading(false);
       setLiveTraces([]);
@@ -170,65 +179,48 @@ export function AiStudioDrawer({
       onClose={onClose}
       side="right"
       testId="ai-studio-drawer"
-      className="w-96"
-      title="Arcdraw AI Agent"
+      className="h-[calc(100vh-148px)] w-96"
+      bodyClassName="flex flex-1 min-h-0 flex-col overflow-hidden p-0"
+      title="Assistant"
       subtitle={
         isConfigured && activeProvider
           ? `${activeProvider.name} · ${vaultMeta?.model}`
-          : "Bring your own LLM key"
+          : "Connect an API key"
       }
       icon={
-        <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
-          <AiProviderIcon provider={vaultMeta?.provider || "arcdraw"} className="h-4 w-4" />
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+          <AiProviderIcon provider={vaultMeta?.provider || "arcdraw"} className="h-3.5 w-3.5" />
         </span>
       }
-    >
-      {/* Top Status & Quick Vault Toggle */}
-      <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-xs">
-        {isConfigured && activeProvider ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <AiProviderIcon
-              provider={activeProvider.id}
-              className="h-3.5 w-3.5 shrink-0 text-[var(--text-accent)]"
-            />
-            <span className="truncate font-mono text-[11px] text-[var(--text-primary)]">
-              {vaultMeta?.model}
-            </span>
-          </div>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-            <KeyRound className="h-3.5 w-3.5" />
-            No personal LLM key connected
-          </span>
-        )}
-
-        <div className="flex shrink-0 items-center gap-1">
+      headerActions={
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowConfig((v) => !v)}
             data-testid="ai-drawer-toggle-config"
-            className={`t-interactive inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium ${
+            title={showConfig ? "Back to chat" : "Configure provider & model"}
+            className={cn(
+              "t-interactive flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium",
               showConfig
-                ? "border-[var(--accent)] bg-[var(--bg-active-tool)] text-[var(--text-accent)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
+                ? "bg-[var(--bg-muted)] text-[var(--text-primary)]"
+                : "text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]",
+            )}
           >
-            <Settings className="h-3 w-3" />
-            {showConfig ? "Hide" : isConfigured ? "Change" : "Connect"}
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{showConfig ? "Done" : isConfigured ? "Model" : "Connect"}</span>
           </button>
           <Link
             href="/settings"
             title="Full Settings"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="t-interactive flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
           >
-            <KeyRound className="h-3 w-3" />
+            <Settings className="h-3.5 w-3.5" />
           </Link>
         </div>
-      </div>
-
-      {/* Inline BYOK Setup Panel */}
-      {(showConfig || !isConfigured) && (
-        <div className="mb-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      }
+    >
+      {showConfig || !isConfigured ? (
+        <div className="scrollbar-thin flex-1 overflow-y-auto p-4">
           <AiProviderConfigPanel
             compact
             onSaved={({ hasKey }) => {
@@ -237,16 +229,14 @@ export function AiStudioDrawer({
             }}
           />
         </div>
-      )}
-
-      {/* Agent Conversation + Tool Call Traces */}
-      {isConfigured && (
-        <div className="flex h-[calc(100vh-260px)] min-h-[280px] flex-col">
-          <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto pr-1">
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Scrollable message history */}
+          <div ref={scrollRef} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto p-3.5">
             {turns.length === 0 ? (
-              <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Ask AI to build on canvas
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-[var(--text-muted)]">
+                  Try a prompt
                 </p>
                 <div className="space-y-1.5">
                   {STARTER_PROMPTS.map((sample) => (
@@ -254,7 +244,7 @@ export function AiStudioDrawer({
                       key={sample}
                       type="button"
                       onClick={() => void runPrompt(sample)}
-                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left text-[11px] text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                      className="t-interactive w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-left text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     >
                       {sample}
                     </button>
@@ -265,63 +255,58 @@ export function AiStudioDrawer({
               turns.map((turn) => (
                 <div
                   key={turn.id}
-                  className={`rounded-2xl border p-3 text-xs ${
+                  className={cn(
+                    "text-xs leading-relaxed",
                     turn.role === "user"
-                      ? "ml-6 border-[var(--accent)]/35 bg-[var(--bg-active-tool)] text-[var(--text-primary)]"
-                      : "mr-2 border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--text-primary)]"
-                  }`}
+                      ? "ml-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] px-3 py-2 text-[var(--text-primary)]"
+                      : "space-y-1.5 px-0.5 text-[var(--text-primary)]",
+                  )}
                 >
                   {turn.traces && turn.traces.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1">
+                    <div className="space-y-0.5 font-mono text-[11px] text-[var(--text-muted)]">
                       {turn.traces.map((tr) => (
-                        <span
-                          key={tr.id}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
-                        >
-                          {tr.ok ? (
-                            <CheckCircle2 className="h-2.5 w-2.5 text-emerald-500" />
-                          ) : (
-                            <Wrench className="h-2.5 w-2.5 text-amber-500" />
-                          )}
-                          {tr.summary}
-                        </span>
+                        <div key={tr.id} className="flex items-center gap-1.5">
+                          <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                          <span className="truncate">{tr.summary}</span>
+                        </div>
                       ))}
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
+                  <p className="whitespace-pre-wrap">{turn.content}</p>
                 </div>
               ))
             )}
 
             {loading && (
-              <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-3 text-xs">
-                <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+              <div className="space-y-1 px-0.5 text-xs text-[var(--text-muted)]">
+                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
-                  <span>Drawing with canvas tools...</span>
+                  <span>Updating canvas...</span>
                 </div>
                 {liveTraces.map((tr) => (
-                  <p key={tr.id} className="text-[11px] text-[var(--text-secondary)]">
-                    • {tr.summary}
+                  <p key={tr.id} className="pl-5 font-mono text-[11px]">
+                    {tr.summary}
                   </p>
                 ))}
               </div>
             )}
 
             {errorMsg && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-600 dark:text-red-400">
+              <div className="rounded-lg border border-red-500/25 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
                 {errorMsg}
               </div>
             )}
           </div>
 
+          {/* Fixed bottom composer */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void runPrompt(prompt);
             }}
-            className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3"
+            className="shrink-0 space-y-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
           >
-            <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 focus-within:border-[var(--accent)]">
+            <div className="flex items-end gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-1.5 focus-within:border-[var(--border-strong)]">
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -332,7 +317,7 @@ export function AiStudioDrawer({
                   }
                 }}
                 rows={2}
-                placeholder="Tell AI what to draw, connect, or reorganize..."
+                placeholder="Ask AI to draw or edit on canvas..."
                 data-testid="ai-agent-prompt-input"
                 className="flex-1 resize-none bg-transparent px-2 py-1 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
@@ -348,25 +333,28 @@ export function AiStudioDrawer({
             </div>
 
             {turns.length > 0 && (
-              <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                 <button
                   type="button"
                   onClick={() => {
                     useCanvasStore.getState().undo();
                     onSceneCommitted?.(useCanvasStore.getState().elements);
-                    onStatus?.("Undid last canvas edit");
+                    onStatus?.("Undid last edit");
                   }}
-                  className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  Undo canvas step
+                  Undo step
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTurns([])}
-                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  onClick={() => {
+                    setTurns([]);
+                    setErrorMsg(null);
+                  }}
+                  className="hover:text-[var(--text-primary)]"
                 >
-                  Clear chat
+                  Clear
                 </button>
               </div>
             )}

@@ -10,6 +10,7 @@ import {
   computeEdgeAnchorPoint,
   createElement,
   getCommonBounds,
+  measureTextBounds,
   syncBoundTextPositions,
   updateBoundArrows,
   type Bounds,
@@ -231,11 +232,31 @@ export const CANVAS_AGENT_TOOLS: ToolDefinition[] = [
 const COLOR_PRESETS: Record<string, { stroke: string; bg: string }> = {
   amber: { stroke: "#B45309", bg: "#FEF3C7" },
   teal: { stroke: "#0F766E", bg: "#CCFBF1" },
-  blue: { stroke: "#1D4ED8", bg: "#DBEAFE" },
-  emerald: { stroke: "#047857", bg: "#D1FAE5" },
-  violet: { stroke: "#6D28D9", bg: "#EDE9FE" },
-  neutral: { stroke: "#09090B", bg: "#FFFFFF" },
+  blue: { stroke: "#1D4ED8", bg: "#EFF6FF" },
+  emerald: { stroke: "#047857", bg: "#ECFDF5" },
+  violet: { stroke: "#6D28D9", bg: "#F5F3FF" },
+  neutral: { stroke: "#334155", bg: "#F8FAFC" },
 };
+
+function measureNodeSize(
+  label: string,
+  shape: "rectangle" | "ellipse" | "diamond" | "sticky" | "frame" | "code-block" | "text",
+  kind: string,
+): { width: number; height: number } {
+  const measured = measureTextBounds(label || "Node", 14, "hand", 1.3);
+  if (shape === "diamond") {
+    return {
+      width: Math.max(170, Math.min(260, measured.width + 64)),
+      height: Math.max(100, measured.height + 52),
+    };
+  }
+  const minW = kind === "mindmap" ? 160 : 176;
+  const minH = kind === "mindmap" ? 56 : 70;
+  return {
+    width: Math.max(minW, Math.min(276, measured.width + 44)),
+    height: Math.max(minH, measured.height + 30),
+  };
+}
 
 function makeContainerAndLabel(
   spec: {
@@ -304,8 +325,8 @@ function makeContainerAndLabel(
   textEl.textAlign = "center";
   textEl.verticalAlign = "middle";
   textEl.autoResize = false;
-  textEl.fontSize = spec.fontSize ?? 15;
-  textEl.strokeColor = container.strokeColor;
+  textEl.fontSize = spec.fontSize ?? 14;
+  textEl.strokeColor = "#18181B";
   container.boundElements = [{ id: textEl.id, type: "text" }];
 
   return [container, textEl];
@@ -315,63 +336,51 @@ function buildBoundArrow(
   from: CanvasElement,
   to: CanvasElement,
   pageId: string,
-  opts?: { label?: string; strokeColor?: string; elbowed?: boolean },
+  opts?: {
+    label?: string;
+    strokeColor?: string;
+    elbowed?: boolean;
+    startAim?: [number, number];
+    endAim?: [number, number];
+  },
 ): { arrow: ArrowElement; labelEl?: TextElement } {
   const fCx = from.x + from.width / 2;
   const fCy = from.y + from.height / 2;
   const tCx = to.x + to.width / 2;
   const tCy = to.y + to.height / 2;
-  const [sx, sy] = computeEdgeAnchorPoint(from, tCx, tCy, 6);
-  const [ex, ey] = computeEdgeAnchorPoint(to, fCx, fCy, 6);
-
-  const points: Array<[number, number]> = opts?.elbowed
-    ? [
-        [0, 0],
-        [(ex - sx) / 2, 0],
-        [(ex - sx) / 2, ey - sy],
-        [ex - sx, ey - sy],
-      ]
-    : [
-        [0, 0],
-        [ex - sx, ey - sy],
-      ];
+  const aimFrom = opts?.startAim ?? [tCx, tCy];
+  const aimTo = opts?.endAim ?? [fCx, fCy];
+  const [sx, sy] = computeEdgeAnchorPoint(from, aimFrom[0], aimFrom[1], 6);
+  const [ex, ey] = computeEdgeAnchorPoint(to, aimTo[0], aimTo[1], 6);
 
   const arrow = createElement("arrow", {
     x: sx,
     y: sy,
     width: Math.abs(ex - sx),
     height: Math.abs(ey - sy),
-    points,
+    points: [
+      [0, 0],
+      [ex - sx, ey - sy],
+    ],
     pageId,
   }) as ArrowElement;
 
-  arrow.elbowed = Boolean(opts?.elbowed);
-
+  const isElbow = Boolean(opts?.elbowed);
+  arrow.elbowed = isElbow;
+  arrow.routing = isElbow ? "elbowed" : "straight";
+  arrow.elbowRadius = 12;
+  arrow.roughness = isElbow ? 0 : 0.6;
+  arrow.strokeWidth = 1.75;
   arrow.strokeColor = opts?.strokeColor ?? "#52525B";
   arrow.startBinding = { elementId: from.id, focus: 0, gap: 6 };
   arrow.endBinding = { elementId: to.id, focus: 0, gap: 6 };
 
-  let labelEl: TextElement | undefined;
   const labelText = opts?.label?.trim();
   if (labelText) {
-    const mx = (sx + ex) / 2 - 48;
-    const my = (sy + ey) / 2 - 14;
-    labelEl = createElement("text", {
-      x: mx,
-      y: my,
-      width: 96,
-      height: 24,
-      text: labelText,
-      pageId,
-    }) as TextElement;
-    labelEl.fontSize = 12;
-    labelEl.textAlign = "center";
-    labelEl.verticalAlign = "middle";
-    labelEl.containerId = arrow.id;
-    arrow.boundElements = [{ id: labelEl.id, type: "text" }];
+    arrow.label = labelText;
   }
 
-  return { arrow, labelEl };
+  return { arrow };
 }
 
 function attachArrowRefs(elements: CanvasElement[], arrowId: string, targets: string[]) {
@@ -530,24 +539,32 @@ export function executeCanvasTool(
     const baseX = existingBounds ? Math.round(existingBounds.minX) : 140;
     const baseY = existingBounds ? Math.round(existingBounds.maxY + 120) : 140;
 
-    // Assign tiers cleanly from explicit layer or BFS depth over edges
+    // 1. Longest-path DAG rank assignment (respecting explicit layer when given)
+    const explicitLayer = new Set<string>();
     const layerOf = new Map<string, number>();
     const childrenMap = new Map<string, string[]>();
+    const parentsMap = new Map<string, string[]>();
     const indegree = new Map<string, number>();
     for (const n of nodes) {
       const ref = String(n.refId);
       indegree.set(ref, 0);
       childrenMap.set(ref, []);
-      if (typeof n.layer === "number") layerOf.set(ref, Math.max(0, Math.floor(n.layer)));
+      parentsMap.set(ref, []);
+      if (typeof n.layer === "number") {
+        layerOf.set(ref, Math.max(0, Math.floor(n.layer)));
+        explicitLayer.add(ref);
+      }
     }
     for (const edge of edges) {
       const f = String(edge.from);
       const t = String(edge.to);
-      if (childrenMap.has(f) && indegree.has(t)) {
+      if (childrenMap.has(f) && parentsMap.has(t) && f !== t) {
         childrenMap.get(f)!.push(t);
+        parentsMap.get(t)!.push(f);
         indegree.set(t, (indegree.get(t) ?? 0) + 1);
       }
     }
+
     const queue = nodes
       .map((n: any) => String(n.refId))
       .filter((id: string) => (indegree.get(id) ?? 0) === 0);
@@ -555,11 +572,15 @@ export function executeCanvasTool(
     for (const qId of queue) {
       if (!layerOf.has(qId)) layerOf.set(qId, 0);
     }
-    while (queue.length > 0) {
+
+    const maxRelax = Math.max(1, nodes.length * 3);
+    let relaxSteps = 0;
+    while (queue.length > 0 && relaxSteps < maxRelax) {
+      relaxSteps += 1;
       const cur = queue.shift()!;
       const curL = layerOf.get(cur) ?? 0;
       for (const nxt of childrenMap.get(cur) ?? []) {
-        if (!layerOf.has(nxt)) {
+        if (!explicitLayer.has(nxt) && (layerOf.get(nxt) ?? -1) < curL + 1 && curL + 1 <= nodes.length) {
           layerOf.set(nxt, curL + 1);
           queue.push(nxt);
         }
@@ -577,104 +598,267 @@ export function executeCanvasTool(
       arr.push(n);
       buckets.set(tier, arr);
     }
-
-    const colGap = 250;
-    const rowGap = 130;
-    const nodeW = 180;
-    const nodeH = kind === "mindmap" ? 58 : 74;
-
-    const added: CanvasElement[] = [];
-    const createdByRef = new Map<string, CanvasElement>();
-
     const sortedTiers = Array.from(buckets.keys()).sort((a, b) => a - b);
-    const maxBucketSize = Math.max(1, ...Array.from(buckets.values()).map((b) => b.length));
 
-    let titleFrameId: string | null = null;
-    if (typeof rawArgs.title === "string" && rawArgs.title.trim()) {
-      const fw =
-        direction === "LR"
-          ? sortedTiers.length * colGap + 80
-          : maxBucketSize * colGap + 80;
-      const fh =
-        direction === "LR"
-          ? maxBucketSize * rowGap + 110
-          : sortedTiers.length * rowGap + 110;
-      const [frame] = makeContainerAndLabel(
-        {
-          type: "frame",
-          x: baseX - 36,
-          y: baseY - 52,
-          width: Math.max(420, fw),
-          height: Math.max(260, fh),
-          text: rawArgs.title.trim(),
-        },
-        pageId,
-      );
-      added.push(frame!);
-      titleFrameId = frame!.id;
-      ctx.touchedIds.push(frame!.id);
+    // 2. Barycenter sweep across adjacent tiers to eliminate avoidable X-crossings
+    const orderInTier = new Map<string, number>();
+    const refreshOrderIndices = () => {
+      for (const tier of sortedTiers) {
+        (buckets.get(tier) ?? []).forEach((n, idx) => {
+          orderInTier.set(String(n.refId), idx);
+        });
+      }
+    };
+    refreshOrderIndices();
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 1; i < sortedTiers.length; i += 1) {
+        const tier = sortedTiers[i]!;
+        const list = buckets.get(tier) ?? [];
+        list.sort((a, b) => {
+          const pa = (parentsMap.get(String(a.refId)) ?? []).filter((p) => orderInTier.has(p));
+          const pb = (parentsMap.get(String(b.refId)) ?? []).filter((p) => orderInTier.has(p));
+          const avgA = pa.length > 0 ? pa.reduce((s, p) => s + (orderInTier.get(p) ?? 0), 0) / pa.length : orderInTier.get(String(a.refId)) ?? 0;
+          const avgB = pb.length > 0 ? pb.reduce((s, p) => s + (orderInTier.get(p) ?? 0), 0) / pb.length : orderInTier.get(String(b.refId)) ?? 0;
+          return avgA - avgB;
+        });
+      }
+      refreshOrderIndices();
+      for (let i = sortedTiers.length - 2; i >= 0; i -= 1) {
+        const tier = sortedTiers[i]!;
+        const list = buckets.get(tier) ?? [];
+        list.sort((a, b) => {
+          const ca = (childrenMap.get(String(a.refId)) ?? []).filter((c) => orderInTier.has(c));
+          const cb = (childrenMap.get(String(b.refId)) ?? []).filter((c) => orderInTier.has(c));
+          const avgA = ca.length > 0 ? ca.reduce((s, c) => s + (orderInTier.get(c) ?? 0), 0) / ca.length : orderInTier.get(String(a.refId)) ?? 0;
+          const avgB = cb.length > 0 ? cb.reduce((s, c) => s + (orderInTier.get(c) ?? 0), 0) / cb.length : orderInTier.get(String(b.refId)) ?? 0;
+          return avgA - avgB;
+        });
+      }
+      refreshOrderIndices();
     }
 
+    // 3. Measure dynamic node sizes and compute spacious label-aware tier offsets
+    const nodeDims = new Map<string, { width: number; height: number; shape: "rectangle" | "ellipse" | "diamond" | "sticky" }>();
+    for (const n of nodes) {
+      const ref = String(n.refId);
+      const shapeType: "rectangle" | "ellipse" | "diamond" | "sticky" =
+        n.shape === "diamond" || n.shape === "ellipse" || n.shape === "sticky"
+          ? n.shape
+          : kind === "mindmap"
+            ? "ellipse"
+            : "rectangle";
+      const dims = measureNodeSize(String(n.label || ref), shapeType, kind);
+      nodeDims.set(ref, { ...dims, shape: shapeType });
+    }
+
+    const tierMaxW = new Map<number, number>();
+    const tierMaxH = new Map<number, number>();
     for (const tier of sortedTiers) {
       const tierNodes = buckets.get(tier) ?? [];
-      const tierOffset = ((maxBucketSize - tierNodes.length) * (direction === "LR" ? rowGap : colGap)) / 2;
-      tierNodes.forEach((n, idx) => {
+      let mw = 176;
+      let mh = 70;
+      for (const n of tierNodes) {
+        const d = nodeDims.get(String(n.refId))!;
+        if (d.width > mw) mw = d.width;
+        if (d.height > mh) mh = d.height;
+      }
+      tierMaxW.set(tier, mw);
+      tierMaxH.set(tier, mh);
+    }
+
+    const gapAfterTier = new Map<number, number>();
+    for (let i = 0; i < sortedTiers.length - 1; i += 1) {
+      const tier = sortedTiers[i]!;
+      let maxLabelW = 0;
+      for (const edge of edges) {
+        const lFrom = layerOf.get(String(edge.from));
+        const lTo = layerOf.get(String(edge.to));
+        if (lFrom === tier || lTo === tier) {
+          const lbl = typeof edge.label === "string" ? edge.label.trim() : "";
+          if (lbl) {
+            const w = measureTextBounds(lbl, 12, "hand").width + 20;
+            if (w > maxLabelW) maxLabelW = w;
+          }
+        }
+      }
+      gapAfterTier.set(
+        tier,
+        direction === "LR" ? Math.max(128, maxLabelW + 64) : Math.max(96, maxLabelW > 0 ? 110 : 88),
+      );
+    }
+
+    const crossGap = direction === "LR" ? 64 : 88;
+    const tierCrossSpan = new Map<number, number>();
+    let maxCrossSpan = 0;
+    for (const tier of sortedTiers) {
+      const tierNodes = buckets.get(tier) ?? [];
+      const total = tierNodes.reduce((acc, n, i) => {
+        const d = nodeDims.get(String(n.refId))!;
+        const dim = direction === "LR" ? d.height : d.width;
+        return acc + dim + (i > 0 ? crossGap : 0);
+      }, 0);
+      tierCrossSpan.set(tier, total);
+      if (total > maxCrossSpan) maxCrossSpan = total;
+    }
+
+    const tierMainOrigin = new Map<number, number>();
+    let cursor = direction === "LR" ? baseX : baseY;
+    for (let i = 0; i < sortedTiers.length; i += 1) {
+      const tier = sortedTiers[i]!;
+      tierMainOrigin.set(tier, cursor);
+      const mainSize = direction === "LR" ? (tierMaxW.get(tier) ?? 180) : (tierMaxH.get(tier) ?? 72);
+      cursor += mainSize + (gapAfterTier.get(tier) ?? 120);
+    }
+
+    const diagramNodesAndArrows: CanvasElement[] = [];
+    const createdByRef = new Map<string, CanvasElement>();
+
+    const tierColors = ["amber", "blue", "teal", "violet", "emerald"] as const;
+    for (let tIdx = 0; tIdx < sortedTiers.length; tIdx += 1) {
+      const tier = sortedTiers[tIdx]!;
+      const tierNodes = buckets.get(tier) ?? [];
+      const span = tierCrossSpan.get(tier) ?? 0;
+      let crossCursor = (direction === "LR" ? baseY : baseX) + (maxCrossSpan - span) / 2;
+      const mainStart = tierMainOrigin.get(tier) ?? baseX;
+      const tierSlotW = tierMaxW.get(tier) ?? 180;
+      const tierSlotH = tierMaxH.get(tier) ?? 72;
+
+      tierNodes.forEach((n) => {
         const ref = String(n.refId);
-        const colorKey = COLOR_PRESETS[String(n.color || "")] ? String(n.color) : tier === 0 ? "amber" : tier % 2 === 1 ? "blue" : "emerald";
+        const dims = nodeDims.get(ref)!;
+        const colorKey = COLOR_PRESETS[String(n.color || "")]
+          ? String(n.color)
+          : tierColors[tIdx % tierColors.length]!;
         const palette = COLOR_PRESETS[colorKey]!;
+
         const x =
           direction === "LR"
-            ? baseX + tier * colGap
-            : baseX + tierOffset + idx * colGap;
+            ? mainStart + (tierSlotW - dims.width) / 2
+            : crossCursor;
         const y =
           direction === "LR"
-            ? baseY + tierOffset + idx * rowGap
-            : baseY + tier * rowGap;
+            ? crossCursor
+            : mainStart + (tierSlotH - dims.height) / 2;
 
-        const shapeType =
-          n.shape === "diamond" || n.shape === "ellipse" || n.shape === "sticky"
-            ? n.shape
-            : kind === "mindmap"
-              ? "ellipse"
-              : "rectangle";
+        crossCursor += (direction === "LR" ? dims.height : dims.width) + crossGap;
 
         const items = makeContainerAndLabel(
           {
-            type: shapeType,
+            type: dims.shape,
             x,
             y,
-            width: shapeType === "diamond" ? 170 : nodeW,
-            height: shapeType === "diamond" ? 96 : nodeH,
+            width: dims.width,
+            height: dims.height,
             text: String(n.label || ref),
             strokeColor: palette.stroke,
             backgroundColor: palette.bg,
             fillStyle: "solid",
-            roughness: 1,
-            frameId: titleFrameId,
+            roughness: 0.6,
           },
           pageId,
         );
-        added.push(...items);
+        diagramNodesAndArrows.push(...items);
         createdByRef.set(ref, items[0]!);
         ctx.refMap.set(ref, items[0]!.id);
         ctx.touchedIds.push(items[0]!.id);
       });
     }
 
-    let next = [...ctx.getElements(), ...added];
+    // 4. Route clean edges with fan-out anchor spacing & orthogonal elbow routing
+    const outCounts = new Map<string, number>();
+    const inCounts = new Map<string, number>();
+    const outSeen = new Map<string, number>();
+    const inSeen = new Map<string, number>();
+    const validEdges = edges
+      .map((edge: any) => ({
+        from: String(edge.from),
+        to: String(edge.to),
+        label: typeof edge.label === "string" ? edge.label.trim() : undefined,
+        fromEl: createdByRef.get(String(edge.from)),
+        toEl: createdByRef.get(String(edge.to)),
+      }))
+      .filter((e): e is typeof e & { fromEl: CanvasElement; toEl: CanvasElement } => Boolean(e.fromEl && e.toEl));
+
+    validEdges.sort((a, b) => {
+      const aY = a.fromEl.y + a.toEl.y;
+      const bY = b.fromEl.y + b.toEl.y;
+      return aY - bY;
+    });
+
+    for (const e of validEdges) {
+      outCounts.set(e.from, (outCounts.get(e.from) ?? 0) + 1);
+      inCounts.set(e.to, (inCounts.get(e.to) ?? 0) + 1);
+    }
+
     let edgeCount = 0;
-    for (const edge of edges) {
-      const fromEl = createdByRef.get(String(edge.from));
-      const toEl = createdByRef.get(String(edge.to));
-      if (!fromEl || !toEl) continue;
-      const { arrow, labelEl } = buildBoundArrow(fromEl, toEl, pageId, {
-        label: typeof edge.label === "string" ? edge.label : undefined,
+    for (const edge of validEdges) {
+      const oTotal = outCounts.get(edge.from) ?? 1;
+      const iTotal = inCounts.get(edge.to) ?? 1;
+      const oIdx = outSeen.get(edge.from) ?? 0;
+      const iIdx = inSeen.get(edge.to) ?? 0;
+      outSeen.set(edge.from, oIdx + 1);
+      inSeen.set(edge.to, iIdx + 1);
+
+      const fCx = edge.fromEl.x + edge.fromEl.width / 2;
+      const fCy = edge.fromEl.y + edge.fromEl.height / 2;
+      const tCx = edge.toEl.x + edge.toEl.width / 2;
+      const tCy = edge.toEl.y + edge.toEl.height / 2;
+
+      const outSpread = (oIdx - (oTotal - 1) / 2) * 16;
+      const inSpread = (iIdx - (iTotal - 1) / 2) * 16;
+      const startAim: [number, number] =
+        direction === "LR" ? [tCx, tCy + outSpread] : [tCx + outSpread, tCy];
+      const endAim: [number, number] =
+        direction === "LR" ? [fCx, fCy + inSpread] : [fCx + inSpread, fCy];
+
+      const tierDiff = Math.abs((layerOf.get(edge.from) ?? 0) - (layerOf.get(edge.to) ?? 0));
+      const crossDelta = direction === "LR" ? Math.abs(fCy - tCy) : Math.abs(fCx - tCx);
+      const useElbow = kind !== "mindmap" && (crossDelta > 12 || tierDiff > 1);
+
+      const { arrow } = buildBoundArrow(edge.fromEl, edge.toEl, pageId, {
+        label: edge.label,
+        elbowed: useElbow,
+        startAim,
+        endAim,
       });
-      next.push(arrow);
-      if (labelEl) next.push(labelEl);
-      next = attachArrowRefs(next, arrow.id, [fromEl.id, toEl.id]);
+      diagramNodesAndArrows.push(arrow);
       ctx.touchedIds.push(arrow.id);
       edgeCount += 1;
+    }
+
+    // 5. Wrap cleanly in enclosing frame using exact computed bounds AFTER placement
+    const added: CanvasElement[] = [];
+    if (typeof rawArgs.title === "string" && rawArgs.title.trim()) {
+      const contentBounds = getCommonBounds(diagramNodesAndArrows);
+      if (contentBounds) {
+        const [frame] = makeContainerAndLabel(
+          {
+            type: "frame",
+            x: Math.round(contentBounds.minX - 48),
+            y: Math.round(contentBounds.minY - 56),
+            width: Math.max(420, Math.round(contentBounds.width + 96)),
+            height: Math.max(260, Math.round(contentBounds.height + 104)),
+            text: rawArgs.title.trim(),
+          },
+          pageId,
+        );
+        if (frame) {
+          added.push(frame);
+          ctx.touchedIds.push(frame.id);
+          for (const el of diagramNodesAndArrows) {
+            el.frameId = frame.id;
+          }
+        }
+      }
+    }
+    added.push(...diagramNodesAndArrows);
+
+    let next = [...ctx.getElements(), ...added];
+    for (const el of added) {
+      if (el.type === "arrow" && el.startBinding && el.endBinding) {
+        next = attachArrowRefs(next, el.id, [el.startBinding.elementId, el.endBinding.elementId]);
+      }
     }
 
     ctx.setElements(next, true);

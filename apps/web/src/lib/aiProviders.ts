@@ -70,12 +70,18 @@ export interface ToolCallPart {
   id: string;
   name: string;
   argumentsJson: string;
+  extraContent?: unknown;
 }
 
 export type AgentChatMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: ToolCallPart[] }
+  | {
+      role: "assistant";
+      content: string;
+      toolCalls?: ToolCallPart[];
+      rawParts?: unknown[];
+    }
   | { role: "tool"; toolCallId: string; name: string; content: string };
 
 const NON_CHAT_PATTERNS = [
@@ -232,7 +238,8 @@ async function fetchJsonDirectOrProxy(
     let detail = rawText;
     try {
       const parsed = JSON.parse(rawText);
-      detail = parsed?.error?.message || parsed?.message || parsed?.error || rawText;
+      const root = Array.isArray(parsed) ? parsed[0] : parsed;
+      detail = root?.error?.message || root?.message || root?.error || rawText;
     } catch {
       // Keep text
     }
@@ -476,6 +483,17 @@ function getChatEndpoint(provider: string, customBaseUrl = ""): string {
   }
 }
 
+function sanitizeGeminiSchema(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return schema;
+  if (Array.isArray(schema)) return schema.map(sanitizeGeminiSchema);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
+    if (k === "$schema" || k === "additionalProperties") continue;
+    out[k] = sanitizeGeminiSchema(v);
+  }
+  return out;
+}
+
 export async function sendProviderToolChat(input: {
   provider: string;
   model: string;
@@ -483,13 +501,129 @@ export async function sendProviderToolChat(input: {
   customBaseUrl?: string;
   messages: AgentChatMessage[];
   tools: ToolDefinition[];
-}): Promise<{ text: string; toolCalls: ToolCallPart[] }> {
+}): Promise<{ text: string; toolCalls: ToolCallPart[]; rawParts?: unknown[] }> {
   const provider = input.provider.trim().toLowerCase();
   const apiKey = input.apiKey.trim();
   const def = AI_PROVIDERS.find((x) => x.id === provider);
   if (!def) throw new Error(`Unsupported provider: ${provider}`);
   if (def.requiresKey && !apiKey) throw new Error(`${def.name} API key is required.`);
   if (!input.model.trim()) throw new Error("Please select a model first.");
+
+  if (provider === "gemini") {
+    const sys = input.messages
+      .filter((m): m is Extract<AgentChatMessage, { role: "system" }> => m.role === "system")
+      .map((m) => m.content)
+      .join("\n\n");
+
+    const contents: Array<{ role: string; parts: unknown[] }> = [];
+    for (const m of input.messages) {
+      if (m.role === "system") continue;
+      if (m.role === "user") {
+        contents.push({ role: "user", parts: [{ text: m.content }] });
+      } else if (m.role === "assistant") {
+        if (m.rawParts && m.rawParts.length > 0) {
+          contents.push({ role: "model", parts: m.rawParts });
+        } else {
+          const parts: unknown[] = [];
+          if (m.content) parts.push({ text: m.content });
+          for (const tc of m.toolCalls ?? []) {
+            let parsedArgs = {};
+            try {
+              parsedArgs = JSON.parse(tc.argumentsJson);
+            } catch {
+              parsedArgs = {};
+            }
+            parts.push({ functionCall: { name: tc.name, args: parsedArgs } });
+          }
+          contents.push({
+            role: "model",
+            parts: parts.length > 0 ? parts : [{ text: "" }],
+          });
+        }
+      } else if (m.role === "tool") {
+        let parsedResp: unknown;
+        try {
+          parsedResp = JSON.parse(m.content);
+        } catch {
+          parsedResp = { result: m.content };
+        }
+        const responseObj =
+          parsedResp && typeof parsedResp === "object" && !Array.isArray(parsedResp)
+            ? parsedResp
+            : { result: parsedResp };
+        const fnPart = {
+          functionResponse: {
+            name: m.name,
+            response: responseObj,
+          },
+        };
+        const prev = contents[contents.length - 1];
+        if (prev && prev.role === "function") {
+          prev.parts.push(fnPart);
+        } else {
+          contents.push({ role: "function", parts: [fnPart] });
+        }
+      }
+    }
+
+    const geminiPayload: Record<string, unknown> = {
+      contents,
+      generationConfig: { temperature: 0.3 },
+    };
+    if (sys) {
+      geminiPayload.systemInstruction = { parts: [{ text: sys }] };
+    }
+    if (input.tools.length > 0) {
+      geminiPayload.tools = [
+        {
+          functionDeclarations: input.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parameters: sanitizeGeminiSchema(t.parameters),
+          })),
+        },
+      ];
+    }
+
+    const modelName = input.model.trim().replace(/^models\//, "");
+    const data = await fetchJsonDirectOrProxy(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(geminiPayload),
+      },
+      "Google Gemini",
+      apiKey,
+    );
+
+    const rawParts: any[] = Array.isArray(data?.candidates?.[0]?.content?.parts)
+      ? data.candidates[0].content.parts
+      : [];
+    const textParts: string[] = [];
+    const toolCalls: ToolCallPart[] = [];
+
+    for (let i = 0; i < rawParts.length; i += 1) {
+      const part = rawParts[i];
+      if (!part || typeof part !== "object") continue;
+      if (typeof part.text === "string" && !part.thought) {
+        textParts.push(part.text);
+      }
+      if (part.functionCall && typeof part.functionCall.name === "string") {
+        toolCalls.push({
+          id: `gem-${i}-${crypto.randomUUID().slice(0, 6)}`,
+          name: part.functionCall.name,
+          argumentsJson: JSON.stringify(part.functionCall.args ?? {}),
+        });
+      }
+    }
+
+    return {
+      text: textParts.join("\n").trim(),
+      toolCalls,
+      rawParts,
+    };
+  }
 
   if (provider === "anthropic") {
     const sys = input.messages
@@ -587,6 +721,7 @@ export async function sendProviderToolChat(input: {
           id: tc.id,
           type: "function",
           function: { name: tc.name, arguments: tc.argumentsJson },
+          ...(tc.extraContent !== undefined ? { extra_content: tc.extraContent } : {}),
         })),
       };
     }
@@ -656,6 +791,7 @@ export async function sendProviderToolChat(input: {
           typeof tc.function?.arguments === "string"
             ? tc.function.arguments
             : JSON.stringify(tc.function?.arguments ?? {}),
+        ...(tc.extra_content !== undefined ? { extraContent: tc.extra_content } : {}),
       }))
     : [];
 
